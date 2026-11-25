@@ -5,11 +5,12 @@ import { homeDir, join } from "@tauri-apps/api/path";
 import { settingsApi, type AppId } from "@/lib/api";
 import type { SettingsFormState } from "./useSettingsForm";
 
-export type DirectoryAppId = Exclude<AppId, "claude-desktop" | "mcode">;
+export type DirectoryAppId = Exclude<AppId, "claude-desktop" | "mcode"> | "agy";
 type AppDirectoryKey =
   | "claude"
   | "codex"
   | "gemini"
+  | "agy"
   | "grokbuild"
   | "opencode"
   | "openclaw"
@@ -22,6 +23,7 @@ export interface ResolvedDirectories {
   claude: string;
   codex: string;
   gemini: string;
+  agy: string;
   grokbuild: string;
   opencode: string;
   openclaw: string;
@@ -37,6 +39,7 @@ const APP_DIRECTORY_META: Record<
   claude: { key: "claude", defaultFolder: ".claude" },
   codex: { key: "codex", defaultFolder: ".codex" },
   gemini: { key: "gemini", defaultFolder: ".gemini" },
+  agy: { key: "agy", defaultFolder: ".gemini/antigravity-cli" },
   grokbuild: { key: "grokbuild", defaultFolder: ".grok" },
   opencode: { key: "opencode", defaultFolder: ".config/opencode" },
   openclaw: { key: "openclaw", defaultFolder: ".openclaw" },
@@ -51,6 +54,7 @@ const DIRECTORY_KEY_TO_SETTINGS_FIELD: Record<
   claude: "claudeConfigDir",
   codex: "codexConfigDir",
   gemini: "geminiConfigDir",
+  agy: "agyDataDir",
   grokbuild: "grokConfigDir",
   opencode: "opencodeConfigDir",
   openclaw: "openclawConfigDir",
@@ -138,6 +142,7 @@ export function useDirectorySettings({
     claude: "",
     codex: "",
     gemini: "",
+    agy: "",
     grokbuild: "",
     opencode: "",
     openclaw: "",
@@ -151,6 +156,7 @@ export function useDirectorySettings({
     claude: "",
     codex: "",
     gemini: "",
+    agy: "",
     grokbuild: "",
     opencode: "",
     openclaw: "",
@@ -180,6 +186,7 @@ export function useDirectorySettings({
           defaultClaudeDir,
           defaultCodexDir,
           defaultGeminiDir,
+          defaultAgyDir,
           defaultGrokDir,
           defaultOpencodeDir,
           defaultOpenclawDir,
@@ -199,6 +206,7 @@ export function useDirectorySettings({
           computeDefaultConfigDir("claude"),
           computeDefaultConfigDir("codex"),
           computeDefaultConfigDir("gemini"),
+          computeDefaultConfigDir("agy"),
           computeDefaultConfigDir("grokbuild"),
           computeDefaultConfigDir("opencode"),
           computeDefaultConfigDir("openclaw"),
@@ -215,6 +223,7 @@ export function useDirectorySettings({
           claude: defaultClaudeDir ?? "",
           codex: defaultCodexDir ?? "",
           gemini: defaultGeminiDir ?? "",
+          agy: defaultAgyDir ?? "",
           grokbuild: defaultGrokDir ?? "",
           opencode: defaultOpencodeDir ?? "",
           openclaw: defaultOpenclawDir ?? "",
@@ -230,6 +239,7 @@ export function useDirectorySettings({
           claude: claudeDir || defaultsRef.current.claude,
           codex: codexDir || defaultsRef.current.codex,
           gemini: geminiDir || defaultsRef.current.gemini,
+          agy: defaultsRef.current.agy,
           grokbuild: grokDir || defaultsRef.current.grokbuild,
           opencode: opencodeDir || defaultsRef.current.opencode,
           openclaw: openclawDir || defaultsRef.current.openclaw,
@@ -373,6 +383,7 @@ export function useDirectorySettings({
         claude: overrides?.claude ?? defaultsRef.current.claude,
         codex: overrides?.codex ?? defaultsRef.current.codex,
         gemini: overrides?.gemini ?? defaultsRef.current.gemini,
+        agy: overrides?.agy ?? defaultsRef.current.agy,
         grokbuild: overrides?.grokbuild ?? defaultsRef.current.grokbuild,
         opencode: overrides?.opencode ?? defaultsRef.current.opencode,
         openclaw: overrides?.openclaw ?? defaultsRef.current.openclaw,

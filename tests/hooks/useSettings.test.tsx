@@ -461,6 +461,7 @@ describe("useSettings hook", () => {
       ...serverSettings,
       claudeConfigDir: "  /server/claude  ",
       codexConfigDir: "   ",
+      agyDataDir: "  /server/antigravity-cli  ",
       language: "zh",
     };
     useSettingsQueryMock.mockReturnValue({
@@ -491,6 +492,7 @@ describe("useSettings hook", () => {
       claude: "/server/claude",
       codex: undefined,
       gemini: "/server/gemini",
+      agy: "/server/antigravity-cli",
       grokbuild: undefined,
       opencode: "/server/opencode",
       openclaw: "/server/openclaw",

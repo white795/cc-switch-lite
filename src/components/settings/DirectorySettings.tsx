@@ -3,10 +3,8 @@ import { FolderSearch, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
-import type { AppId } from "@/lib/api";
+import type { DirectoryAppId } from "@/hooks/useDirectorySettings";
 import type { ResolvedDirectories } from "@/hooks/useSettings";
-
-type DirectoryAppId = Exclude<AppId, "claude-desktop" | "mcode">;
 
 interface DirectorySettingsProps {
   appConfigDir?: string;
@@ -17,6 +15,7 @@ interface DirectorySettingsProps {
   claudeDir?: string;
   codexDir?: string;
   geminiDir?: string;
+  agyDir?: string;
   grokDir?: string;
   opencodeDir?: string;
   openclawDir?: string;
@@ -36,6 +35,7 @@ export function DirectorySettings({
   claudeDir,
   codexDir,
   geminiDir,
+  agyDir,
   grokDir,
   opencodeDir,
   openclawDir,
@@ -128,6 +128,16 @@ export function DirectorySettings({
           onChange={(val) => onDirectoryChange("gemini", val)}
           onBrowse={() => onBrowseDirectory("gemini")}
           onReset={() => onResetDirectory("gemini")}
+        />
+
+        <DirectoryInput
+          label={t("settings.agyDataDir")}
+          value={agyDir}
+          resolvedValue={resolvedDirs.agy}
+          placeholder="~/.gemini/antigravity-cli"
+          onChange={(val) => onDirectoryChange("agy", val)}
+          onBrowse={() => onBrowseDirectory("agy")}
+          onReset={() => onResetDirectory("agy")}
         />
 
         <DirectoryInput

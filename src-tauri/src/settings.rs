@@ -428,6 +428,8 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gemini_config_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_data_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grok_config_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opencode_config_dir: Option<String>,
@@ -549,6 +551,7 @@ impl Default for AppSettings {
             claude_config_dir: None,
             codex_config_dir: None,
             gemini_config_dir: None,
+            agy_data_dir: None,
             grok_config_dir: None,
             opencode_config_dir: None,
             openclaw_config_dir: None,
@@ -606,6 +609,13 @@ impl AppSettings {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string());
+
+        self.agy_data_dir = self
+            .agy_data_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned);
 
         self.grok_config_dir = self
             .grok_config_dir

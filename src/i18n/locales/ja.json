@@ -785,6 +785,7 @@
     "codexConfigDirDescription": "Codex の設定ディレクトリを上書きします。",
     "geminiConfigDir": "Gemini 設定ディレクトリ",
     "geminiConfigDirDescription": "Gemini の設定ディレクトリ（.env）を上書きします。",
+    "agyDataDir": "Antigravity CLI セッションディレクトリ",
     "grokConfigDir": "Grok Build 設定ディレクトリ",
     "grokConfigDirDescription": "Grok Build の設定ディレクトリ（config.toml）を上書きします。",
     "opencodeConfigDir": "OpenCode 設定ディレクトリ",
@@ -916,7 +917,8 @@
     "openclaw": "OpenClaw",
     "hermes": "Hermes",
     "pi": "Pi",
-    "mcode": "MiniMax Code"
+    "mcode": "MiniMax Code",
+    "agy": "Antigravity CLI"
   },
   "pi": {
     "empty": {
@@ -1729,7 +1731,8 @@
       "opencode": "OpenCode",
       "grokbuild": "Grok Build",
       "pi": "Pi",
-      "mcode": "MiniMax Code"
+      "mcode": "MiniMax Code",
+      "agy": "Antigravity CLI"
     },
     "rawInputLabel": "原始",
     "sessionSync": {

@@ -412,6 +412,7 @@ export interface Settings {
   codexConfigDir?: string;
   // 覆盖 Gemini 配置目录（可选）
   geminiConfigDir?: string;
+  agyDataDir?: string;
   // 覆盖 Grok Build 配置目录（可选）
   grokConfigDir?: string;
   // 覆盖 OpenCode 配置目录（可选）
