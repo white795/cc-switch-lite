@@ -156,14 +156,14 @@ fn read_index(path: &Path) -> rusqlite::Result<HashMap<String, SessionMeta>> {
             id.clone(),
             SessionMeta {
                 provider_id: "agy".into(),
-                session_id: id,
+                session_id: id.clone(),
                 title: row.get(1)?,
                 summary: (!preview.is_empty()).then(|| truncate_summary(&preview, 160)),
                 project_dir,
                 created_at: None,
                 last_active_at: row.get(4)?,
                 source_path: None,
-                resume_command: None,
+                resume_command: Some(format!("agy --conversation {id}")),
             },
         ))
     })?;
@@ -207,14 +207,14 @@ fn scan_root(root: &Path) -> Vec<SessionMeta> {
             id.clone(),
             SessionMeta {
                 provider_id: "agy".into(),
-                session_id: id,
+                session_id: id.clone(),
                 title: Some(truncate_summary(prompt, TITLE_MAX_CHARS)),
                 summary: None,
                 project_dir: None,
                 created_at: steps.values().find_map(Step::timestamp),
                 last_active_at: steps.values().rev().find_map(Step::timestamp),
                 source_path,
-                resume_command: None,
+                resume_command: Some(format!("agy --conversation {id}")),
             },
         );
     }
