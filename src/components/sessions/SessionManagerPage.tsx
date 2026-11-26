@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSessionSearch } from "@/hooks/useSessionSearch";
+import { SummaryValues } from "@/components/usage/PerformanceCells";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { toast } from "sonner";
@@ -346,6 +347,23 @@ export function SessionManagerPage({ appId }: { appId: string }) {
       selectedSession?.sourcePath,
     );
   const deleteSessionMutation = useDeleteSessionMutation();
+  const hasPerformanceSource =
+    !!selectedSession?.sourcePath &&
+    ["agy", "codex", "claude", "pi"].includes(selectedSession.providerId);
+  const summary = useQuery({
+    queryKey: [
+      "session-performance",
+      selectedSession?.providerId,
+      selectedSession?.sourcePath,
+      selectedSession?.lastActiveAt,
+    ],
+    enabled: hasPerformanceSource,
+    queryFn: () =>
+      sessionsApi.getPerformance(
+        selectedSession!.providerId,
+        selectedSession!.sourcePath!,
+      ),
+  });
   const isDeleting = deleteSessionMutation.isPending || isBatchDeleting;
 
   const virtualizer = useVirtualizer({
@@ -1176,7 +1194,16 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               </div>
                             </SelectItem>
                             <SelectItem value="mcode">MiniMax Code</SelectItem>
-                            <SelectItem value="agy">{t("apps.agy")}</SelectItem>
+                            <SelectItem value="agy">
+                              <div className="flex items-center gap-2">
+                                <ProviderIcon
+                                  icon="antigravity"
+                                  name={t("apps.agy")}
+                                  size={14}
+                                />
+                                <span>{t("apps.agy")}</span>
+                              </div>
+                            </SelectItem>
                             <SelectItem value="pi">
                               <div className="flex items-center gap-2">
                                 <ProviderIcon icon="pi" name="pi" size={14} />
@@ -1192,7 +1219,11 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               variant="ghost"
                               size="icon"
                               className="size-7"
-                              onClick={() => void refetch()}
+                              onClick={() => {
+                                void refetch();
+                                if (hasPerformanceSource)
+                                  void summary.refetch();
+                              }}
                             >
                               <RefreshCw className="size-3.5" />
                             </Button>
@@ -1634,6 +1665,20 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         </Tooltip>
                       </div>
                     </div>
+
+                    {summary.data?.map((value) => (
+                      <div
+                        key={value.model}
+                        className="mt-1 text-xs text-muted-foreground"
+                      >
+                        {value.model} · <SummaryValues value={value} />
+                      </div>
+                    ))}
+                    {hasPerformanceSource && summary.data?.length === 0 && (
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        TTFT — · TPS —
+                      </div>
+                    )}
 
                     {/* 恢复命令预览 */}
                     {selectedSession.resumeCommand && (

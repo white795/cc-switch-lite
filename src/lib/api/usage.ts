@@ -118,6 +118,7 @@ export const usageApi = {
     appType?: string,
     providerName?: string,
     model?: string,
+    includePerformance?: boolean,
   ): Promise<ModelStats[]> => {
     return invoke("get_model_stats", {
       startDate,
@@ -125,6 +126,7 @@ export const usageApi = {
       appType,
       providerName,
       model,
+      includePerformance,
     });
   },
 

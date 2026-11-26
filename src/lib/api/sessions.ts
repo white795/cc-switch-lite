@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionMessage, SessionMeta } from "@/types";
+import type { PerformanceSummary } from "@/types/usage";
 
 export interface DeleteSessionOptions {
   providerId: string;
@@ -13,6 +14,12 @@ export interface DeleteSessionResult extends DeleteSessionOptions {
 }
 
 export const sessionsApi = {
+  getPerformance(
+    providerId: string,
+    sourcePath: string,
+  ): Promise<PerformanceSummary[]> {
+    return invoke("get_session_performance", { providerId, sourcePath });
+  },
   async list(): Promise<SessionMeta[]> {
     return await invoke("list_sessions");
   },

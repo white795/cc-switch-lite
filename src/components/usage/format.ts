@@ -1,3 +1,5 @@
+import type { SessionTiming } from "@/types/usage";
+
 export function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : null;
@@ -36,6 +38,8 @@ interface OutputTokensPerSecondInput {
   latencyMs: unknown;
   firstTokenMs?: unknown;
   durationMs?: unknown;
+  appType?: string;
+  sessionTiming?: SessionTiming;
 }
 
 function getOutputGenerationDurationMs(
@@ -59,11 +63,18 @@ function getOutputGenerationDurationMs(
 export function getOutputTokensPerSecond(
   log: OutputTokensPerSecondInput,
 ): number | null {
-  const outputTokens = parseFiniteNumber(log.outputTokens);
+  const timing = log.sessionTiming;
+  const outputTokens = parseFiniteNumber(
+    timing ? timing.outputTokens : log.outputTokens,
+  );
   if (outputTokens == null || outputTokens <= 0) return null;
 
-  const durationMs = getOutputGenerationDurationMs(log);
-  if (durationMs == null) return null;
+  const durationMs = timing
+    ? log.appType === "claude" || log.appType === "pi"
+      ? timing.elapsedMs
+      : timing.generationMs
+    : getOutputGenerationDurationMs(log);
+  if (durationMs == null || durationMs <= 0) return null;
 
   const tps = outputTokens / (durationMs / 1000);
   return Number.isFinite(tps) && tps > 0 ? tps : null;

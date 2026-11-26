@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AppId } from "@/lib/api";
 import type { VisibleApps } from "@/types";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import {
@@ -10,28 +9,28 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { Monitor, MoreHorizontal, Terminal } from "lucide-react";
-import { APP_IDS } from "@/config/appConfig";
+import { HOME_APP_IDS, type HomeAppId } from "@/config/appConfig";
 
 const APP_BADGE_ICON: Partial<
-  Record<AppId, { icon: typeof Terminal; offsetY?: number }>
+  Record<HomeAppId, { icon: typeof Terminal; offsetY?: number }>
 > = {
   claude: { icon: Terminal },
   "claude-desktop": { icon: Monitor, offsetY: 0.5 },
 };
 
 interface AppSwitcherProps {
-  activeApp: AppId;
-  onSwitch: (app: AppId) => void;
+  activeApp: HomeAppId;
+  onSwitch: (app: HomeAppId) => void;
   visibleApps?: VisibleApps;
 }
 
 const STORAGE_KEY = "cc-switch-last-app";
 
-const APP_ICON_NAME: Record<AppId, string> = {
+const APP_ICON_NAME: Record<HomeAppId, string> = {
   claude: "claude",
   "claude-desktop": "claude",
   codex: "openai",
-  gemini: "gemini",
+  agy: "antigravity",
   grokbuild: "grok",
   opencode: "opencode",
   openclaw: "openclaw",
@@ -40,11 +39,11 @@ const APP_ICON_NAME: Record<AppId, string> = {
   mcode: "minimax",
 };
 
-const APP_DISPLAY_NAME: Record<AppId, string> = {
+const APP_DISPLAY_NAME: Record<HomeAppId, string> = {
   claude: "Claude Code",
   "claude-desktop": "Claude Desktop",
   codex: "Codex",
-  gemini: "Gemini",
+  agy: "Antigravity CLI",
   grokbuild: "Grok Build",
   opencode: "OpenCode",
   openclaw: "OpenClaw",
@@ -54,7 +53,7 @@ const APP_DISPLAY_NAME: Record<AppId, string> = {
 };
 
 /** 应用图标 + 角标（Claude Code / Desktop 用角标区分终端与桌面） */
-function AppGlyph({ app, isActive }: { app: AppId; isActive: boolean }) {
+function AppGlyph({ app, isActive }: { app: HomeAppId; isActive: boolean }) {
   const badgeConfig = APP_BADGE_ICON[app];
   const BadgeIcon = badgeConfig?.icon;
   return (
@@ -98,14 +97,14 @@ export function AppSwitcher({
   const rootRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const handleSwitch = (app: AppId) => {
+  const handleSwitch = (app: HomeAppId) => {
     if (app === activeApp) return;
     localStorage.setItem(STORAGE_KEY, app);
     onSwitch(app);
   };
 
   // Filter apps based on visibility settings (default all visible)
-  const appsToShow = APP_IDS.filter((app) => {
+  const appsToShow = HOME_APP_IDS.filter((app) => {
     if (!visibleApps) return true;
     return visibleApps[app];
   });

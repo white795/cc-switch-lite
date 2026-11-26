@@ -16,6 +16,8 @@ export interface AppConfig {
   badgeClass: string;
 }
 
+export type HomeAppId = Exclude<AppId, "gemini"> | "agy";
+
 export const APP_IDS: AppId[] = [
   "claude",
   "claude-desktop",
@@ -29,10 +31,13 @@ export const APP_IDS: AppId[] = [
   "mcode",
 ];
 
+export const HOME_APP_IDS = APP_IDS.map((id) => (id === "gemini" ? "agy" : id));
+
 export const DEFAULT_VISIBLE_APPS: VisibleApps = {
   claude: true,
   "claude-desktop": true,
   codex: true,
+  agy: true,
   gemini: true,
   grokbuild: true,
   opencode: true,

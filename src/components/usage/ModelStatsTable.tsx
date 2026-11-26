@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { useModelStats } from "@/lib/query/usage";
 import { fmtUsd } from "./format";
+import { SummaryValues } from "./PerformanceCells";
 import type { UsageRangeSelection } from "@/types/usage";
 
 interface ModelStatsTableProps {
@@ -31,6 +32,7 @@ export function ModelStatsTable({
     range,
     { appType, providerName, model },
     {
+      includePerformance: true,
       refetchInterval: refreshIntervalMs > 0 ? refreshIntervalMs : false,
     },
   );
@@ -45,6 +47,7 @@ export function ModelStatsTable({
         <TableHeader>
           <TableRow>
             <TableHead>{t("usage.model", "模型")}</TableHead>
+            <TableHead>{t("usage.performance")}</TableHead>
             <TableHead className="text-right">
               {t("usage.requests", "请求数")}
             </TableHead>
@@ -63,7 +66,7 @@ export function ModelStatsTable({
           {stats?.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={5}
+                colSpan={6}
                 className="text-center text-muted-foreground"
               >
                 {t("usage.noData", "暂无数据")}
@@ -74,6 +77,16 @@ export function ModelStatsTable({
               <TableRow key={stat.model}>
                 <TableCell className="font-mono text-sm">
                   {stat.model}
+                </TableCell>
+                <TableCell className="text-xs">
+                  {stat.performance?.length
+                    ? stat.performance.map((value) => (
+                        <div key={value.app}>
+                          {t(`usage.appFilter.${value.app}`)} ·{" "}
+                          <SummaryValues value={value} />
+                        </div>
+                      ))
+                    : "—"}
                 </TableCell>
                 <TableCell className="text-right">
                   {stat.requestCount.toLocaleString()}

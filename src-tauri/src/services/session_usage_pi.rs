@@ -76,6 +76,7 @@ impl PiCosts {
 #[derive(Debug)]
 struct PiUsageRecord {
     request_id: String,
+    duration_ms: Option<u64>,
     semantic_id: String,
     has_entry_id: bool,
     provider_id: String,
@@ -555,6 +556,9 @@ fn parse_usage_record(
 
     Some(PiUsageRecord {
         request_id: identity.request_id,
+        duration_ms: message
+            .and_then(|m| m["durationMs"].as_u64())
+            .filter(|_| kind == "assistant" && !failed),
         semantic_id: identity.semantic_id,
         has_entry_id: identity.has_entry_id,
         provider_id,
@@ -570,6 +574,36 @@ fn parse_usage_record(
         created_at,
         session_id: session_id.to_string(),
     })
+}
+
+pub(super) fn performance_file(
+    path: &Path,
+) -> Result<super::session_performance::FileTimings, AppError> {
+    use super::session_performance::{FileTimings, SessionTiming};
+    let meta = path.metadata().map_err(|e| AppError::io(path, e))?;
+    let mut result = FileTimings::default();
+    if meta.len() > crate::session_manager::providers::pi::MAX_SESSION_BYTES {
+        return Err(AppError::Config(format!(
+            "Pi session too large: {}",
+            path.display()
+        )));
+    }
+    let parsed = parse_pi_file(path, 0, None, meta.len(), metadata_modified_nanos(&meta))?;
+    for record in parsed.records {
+        if let Some(ms) = record.duration_ms {
+            result.request(
+                record.model,
+                record.request_id,
+                SessionTiming {
+                    elapsed_ms: Some(ms),
+                    first_token_ms: None,
+                    generation_ms: None,
+                    output_tokens: record.output_tokens.into(),
+                },
+            );
+        }
+    }
+    Ok(result)
 }
 
 fn nonempty_string(value: Option<&Value>) -> Option<&str> {

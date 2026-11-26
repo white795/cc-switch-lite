@@ -71,6 +71,59 @@ describe("RequestLogTable", () => {
     );
   });
 
+  it("distinguishes imported placeholder times from measured zeroes", () => {
+    const session = {
+      requestId: "missing",
+      appType: "agy",
+      dataSource: "agy_session",
+      createdAt: 1,
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheReadTokens: 0,
+      latencyMs: 0,
+    };
+    useRequestLogsMock.mockReturnValue({
+      data: {
+        data: [
+          session,
+          {
+            ...session,
+            requestId: "proxy",
+            dataSource: "proxy",
+            firstTokenMs: 0,
+          },
+          {
+            ...session,
+            requestId: "timed",
+            sessionTiming: {
+              elapsedMs: 1500,
+              firstTokenMs: 500,
+              generationMs: 1000,
+              outputTokens: 20,
+            },
+          },
+        ],
+        total: 3,
+      },
+    });
+    render(
+      <RequestLogTable
+        range={{ preset: "today" }}
+        rangeLabel="Today"
+        appType="all"
+        refreshIntervalMs={0}
+      />,
+    );
+    expect(screen.getByRole("cell", { name: "— / —" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("cell", { name: "0 ms / 0 ms" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("cell", { name: "1.5 s / 500 ms" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("20 tok/s")).toBeInTheDocument();
+  });
+
   it("resets pagination when the dashboard range changes", async () => {
     const initialRange: UsageRangeSelection = { preset: "today" };
     const nextRange: UsageRangeSelection = {

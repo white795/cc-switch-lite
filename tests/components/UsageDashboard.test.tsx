@@ -124,6 +124,15 @@ describe("UsageDashboard", () => {
     expect(screen.getByTestId("select-5000")).toBeInTheDocument();
   });
 
+  it("starts with AGY usage when opened from its home tab", () => {
+    renderDashboard({ initialApp: "agy" });
+    expect(useProviderStatsMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { appType: "agy" },
+      expect.anything(),
+    );
+  });
+
   it("filters usage queries to Pi", async () => {
     renderDashboard();
 

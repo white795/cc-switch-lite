@@ -1,4 +1,19 @@
 {
+  "performance": {
+    "timeAndFirst": "用時 / 首字",
+    "turn": "整輪",
+    "text": "正文",
+    "inclusive": "含等待",
+    "generation": "生成",
+    "firstP50": "首字中位數",
+    "blockP50": "首區塊中位數",
+    "hint": {
+      "agy": "AGY 原生首 token 計時。生成速度按串流輸出時長計算。",
+      "codex": "用時與首字按整輪記錄。正文速度按此請求已計時的回覆 token 數除以對應的串流輸出時間估算。",
+      "claude": "從請求記錄（舊格式取直接關聯的使用者或工具輸入）至首個內容區塊估算首字。速度按最後內容區塊估算，包含等待。",
+      "pi": "Pi 只記錄請求總耗時，速度包含等待。"
+    }
+  },
   "app": {
     "title": "CC Switch",
     "description": "Claude Code / Codex / Gemini CLI 全方位輔助工具"

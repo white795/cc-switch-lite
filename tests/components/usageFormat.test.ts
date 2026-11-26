@@ -47,6 +47,38 @@ describe("usage format helpers", () => {
     ).toBe(12);
   });
 
+  it("pairs Codex message tokens with the same message's streaming time", () => {
+    expect(
+      formatOutputTokensPerSecond({
+        appType: "codex",
+        outputTokens: 743,
+        latencyMs: 0,
+        sessionTiming: {
+          elapsedMs: 651370,
+          firstTokenMs: 4264,
+          generationMs: 3937,
+          outputTokens: 226,
+        },
+      }),
+    ).toBe("57");
+  });
+
+  it("keeps Claude's block timestamp out of the throughput denominator", () => {
+    expect(
+      getOutputTokensPerSecond({
+        appType: "claude",
+        outputTokens: 15,
+        latencyMs: 0,
+        sessionTiming: {
+          elapsedMs: 5000,
+          firstTokenMs: 2000,
+          generationMs: null,
+          outputTokens: 15,
+        },
+      }),
+    ).toBe(3);
+  });
+
   it("does not show TPS without positive tokens or duration", () => {
     expect(
       formatOutputTokensPerSecond({

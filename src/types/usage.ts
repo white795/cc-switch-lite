@@ -30,10 +30,27 @@ export interface RequestLog {
   latencyMs: number;
   firstTokenMs?: number;
   durationMs?: number;
+  sessionTiming?: SessionTiming;
   statusCode: number;
   errorMessage?: string;
   createdAt: number;
   dataSource?: string;
+}
+
+export interface SessionTiming {
+  elapsedMs: number | null;
+  firstTokenMs: number | null;
+  generationMs: number | null;
+  outputTokens: number;
+}
+
+export interface PerformanceSummary {
+  app: string;
+  model: string;
+  medianFirstMs: number | null;
+  firstSamples: number;
+  tokensPerSecond: number | null;
+  speedSamples: number;
 }
 
 export interface SessionSyncResult {
@@ -127,6 +144,7 @@ export interface ModelStats {
   totalTokens: number;
   totalCost: string;
   avgCostPerRequest: string;
+  performance?: PerformanceSummary[];
 }
 
 export interface LogFilters {

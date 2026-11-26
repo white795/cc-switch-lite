@@ -37,6 +37,8 @@ pub struct VisibleApps {
     #[serde(default = "default_true")]
     pub codex: bool,
     #[serde(default = "default_true")]
+    pub agy: bool,
+    #[serde(default = "default_true")]
     pub gemini: bool,
     #[serde(default = "default_true")]
     pub grokbuild: bool,
@@ -58,6 +60,7 @@ impl Default for VisibleApps {
             claude: true,
             claude_desktop: true,
             codex: true,
+            agy: true,
             gemini: true,
             grokbuild: true,
             opencode: true,
@@ -1204,7 +1207,7 @@ mod tests {
     use crate::app_config::AppType;
 
     #[test]
-    fn visible_apps_old_settings_default_claude_desktop_visible() {
+    fn visible_apps_old_settings_default_claude_desktop_and_agy_visible() {
         let visible: VisibleApps = serde_json::from_value(serde_json::json!({
             "claude": true,
             "codex": true,
@@ -1216,6 +1219,7 @@ mod tests {
         .expect("visible apps");
 
         assert!(visible.is_visible(&AppType::ClaudeDesktop));
+        assert!(visible.agy);
     }
 
     #[test]

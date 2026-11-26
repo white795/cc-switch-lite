@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useUsageSummaryByApp } from "@/lib/query/usage";
 import { cn } from "@/lib/utils";
 import { APP_ICON_MAP } from "@/config/appConfig";
+import { ProviderIcon } from "@/components/ProviderIcon";
 import type { AppId } from "@/lib/api/types";
 import {
   Activity,
@@ -147,6 +148,9 @@ function AppGlyph({
   appType?: string;
   accentClass: string;
 }) {
+  if (appType === "agy") {
+    return <ProviderIcon icon="antigravity" name="Antigravity CLI" size={20} />;
+  }
   if (appType && appType in APP_ICON_MAP) {
     const base = APP_ICON_MAP[appType as AppId].icon;
     if (isValidElement<{ size?: number }>(base)) {

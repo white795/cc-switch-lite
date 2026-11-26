@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { useRequestDetail } from "@/lib/query/usage";
 import { getFreshInputTokens, isUnpricedUsage } from "@/types/usage";
-import { formatOutputTokensPerSecond } from "./format";
+import { RequestSpeed, RequestTime } from "./PerformanceCells";
 
 interface RequestDetailPanelProps {
   requestId: string;
@@ -57,7 +57,6 @@ export function RequestDetailPanel({
   const freshInput = getFreshInputTokens(request);
   const isCacheInclusive = request.inputTokens !== freshInput;
   const unpriced = isUnpricedUsage(request);
-  const outputTps = formatOutputTokensPerSecond(request);
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -181,11 +180,7 @@ export function RequestDetailPanel({
                 </dt>
                 <dd className="font-mono">
                   {request.outputTokens.toLocaleString()}
-                  {outputTps != null && (
-                    <span className="ml-2 text-xs text-muted-foreground font-normal">
-                      ({outputTps} tps)
-                    </span>
-                  )}
+                  <RequestSpeed log={request} />
                 </dd>
               </div>
               <div>
@@ -308,9 +303,11 @@ export function RequestDetailPanel({
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">
-                  {t("usage.latency", "延迟")}
+                  {t("performance.timeAndFirst")}
                 </dt>
-                <dd className="font-mono">{request.latencyMs}ms</dd>
+                <dd className="font-mono">
+                  <RequestTime log={request} />
+                </dd>
               </div>
             </dl>
           </div>

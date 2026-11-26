@@ -9,6 +9,7 @@ import {
   setCurrentProviderId,
   setLiveProviderIds,
   setProviders,
+  setSessionFixtures,
 } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { server } from "../msw/server";
@@ -138,6 +139,7 @@ vi.mock("@/components/AppSwitcher", () => ({
       <span>{activeApp}</span>
       <button onClick={() => onSwitch("claude")}>switch-claude</button>
       <button onClick={() => onSwitch("codex")}>switch-codex</button>
+      <button onClick={() => onSwitch("agy")}>switch-agy</button>
       <button onClick={() => onSwitch("openclaw")}>switch-openclaw</button>
     </div>
   ),
@@ -264,6 +266,62 @@ describe("App integration with MSW", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
+
+  it("opens AGY sessions from home and restores the provider list when switching back", async () => {
+    const { default: App } = await import("@/App");
+    setSessionFixtures(
+      [
+        {
+          providerId: "agy",
+          sessionId: "agy-1",
+          title: "AGY test conversation",
+        },
+        {
+          providerId: "codex",
+          sessionId: "codex-1",
+          title: "Codex test conversation",
+        },
+      ],
+      {},
+    );
+    renderApp(App);
+    fireEvent.click(await screen.findByText("switch-agy"));
+    expect(
+      (await screen.findAllByText("AGY test conversation")).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByText("Codex test conversation"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("provider-list")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("switch-codex"));
+    expect(await screen.findByTestId("provider-list")).toBeInTheDocument();
+  });
+
+  it("uses the Antigravity brand button in the home switcher's Gemini slot", async () => {
+    const { AppSwitcher } = await vi.importActual<
+      typeof import("@/components/AppSwitcher")
+    >("@/components/AppSwitcher");
+    const { DEFAULT_VISIBLE_APPS } = await import("@/config/appConfig");
+    const onSwitch = vi.fn();
+    render(
+      <AppSwitcher
+        activeApp="codex"
+        onSwitch={onSwitch}
+        visibleApps={DEFAULT_VISIBLE_APPS}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Antigravity CLI" });
+    expect(button.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("antigravity.png"),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Gemini" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(button);
+    expect(onSwitch).toHaveBeenCalledWith("agy");
+    expect(localStorage.getItem("cc-switch-last-app")).toBe("agy");
+  });
 
   it("resets provider view scroll when switching apps", async () => {
     const { default: App } = await import("@/App");

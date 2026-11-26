@@ -18,6 +18,7 @@ use crate::database::{lock_conn, Database};
 use crate::error::AppError;
 use crate::proxy::usage::calculator::{CostCalculator, ModelPricing};
 use crate::proxy::usage::parser::TokenUsage;
+use crate::services::session_performance::TextTiming;
 use crate::services::session_usage::{
     metadata_modified_nanos, update_sync_state, update_sync_state_on_conn, SessionSyncResult,
 };
@@ -26,7 +27,7 @@ use crate::services::usage_stats::{
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::{BufRead, BufReader};
 #[cfg(unix)]
@@ -397,7 +398,7 @@ fn non_empty_string(value: Option<&serde_json::Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn thread_id_from_filename(path: &Path) -> Option<String> {
+pub(super) fn thread_id_from_filename(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_str()?;
     let candidate = stem.get(stem.len().checked_sub(36)?..)?;
     uuid::Uuid::parse_str(candidate)
@@ -734,7 +735,7 @@ pub fn sync_codex_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
 }
 
 /// 收集所有 Codex 会话 JSONL 文件
-fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
+pub(super) fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
 
     // 1. 扫描 sessions/YYYY/MM/DD/*.jsonl（日期分区目录）
@@ -794,6 +795,122 @@ fn parse_codex_file(
     file_path: &Path,
     root_thread_id: Option<String>,
 ) -> Result<ParsedCodexFile, AppError> {
+    read_codex_file(file_path, root_thread_id, None)
+}
+
+#[derive(Default)]
+struct TurnTiming {
+    text: TextTiming,
+    response_text: TextTiming,
+    text_items: HashSet<String>,
+    responses: HashSet<String>,
+    completed: HashMap<TokenCountersSignature, VecDeque<TextTiming>>,
+    requests: Vec<(u32, Option<TextTiming>)>,
+    inherited: bool,
+    model: String,
+}
+
+#[derive(Default)]
+struct CodexPerformance {
+    turns: HashMap<String, TurnTiming>,
+    result: super::session_performance::FileTimings,
+}
+
+impl CodexPerformance {
+    fn event(&mut self, payload: &serde_json::Value, rollout: &str, thread: Option<&str>) {
+        if payload["type"] == "turn_aborted" {
+            if let Some(id) = payload["turn_id"].as_str() {
+                self.turns.remove(id);
+            } else if self.turns.len() == 1 {
+                self.turns.clear();
+            }
+            return;
+        }
+        let Some(id) = payload["turn_id"].as_str() else {
+            return;
+        };
+        match payload["type"].as_str() {
+            Some("task_started" | "turn_started") => {
+                self.turns.entry(id.into()).or_default();
+            }
+            Some("item_completed")
+                if matches!(
+                    payload["item"]["type"].as_str(),
+                    Some("Reasoning" | "AgentMessage")
+                ) =>
+            {
+                if payload["thread_id"]
+                    .as_str()
+                    .is_some_and(|t| Some(t) != thread)
+                {
+                    if let Some(turn) = self.turns.get_mut(id) {
+                        turn.inherited = true;
+                    }
+                    return;
+                }
+                let Some(turn) = self.turns.get_mut(id) else {
+                    return;
+                };
+                if payload["item"]["type"] != "AgentMessage" {
+                    return;
+                }
+                if let (Some(item), Some(tokens), Some(start), Some(end)) = (
+                    payload["item"]["id"].as_str(),
+                    payload["content_token_count"].as_u64(),
+                    payload["started_at_ms"].as_u64(),
+                    payload["completed_at_ms"].as_u64(),
+                ) {
+                    if tokens > 0 && end > start && turn.text_items.insert(item.to_owned()) {
+                        turn.text.tokens += tokens;
+                        turn.text.ms += end - start;
+                        turn.response_text.tokens += tokens;
+                        turn.response_text.ms += end - start;
+                    }
+                }
+            }
+            Some("task_complete" | "turn_complete") => {
+                let Some(turn) = self.turns.remove(id) else {
+                    return;
+                };
+                if turn.inherited || (turn.requests.is_empty() && turn.responses.is_empty()) {
+                    return;
+                }
+                let timing = super::session_performance::SessionTiming {
+                    elapsed_ms: payload["duration_ms"].as_u64(),
+                    first_token_ms: payload["time_to_first_token_ms"].as_u64(),
+                    generation_ms: (turn.text.ms > 0).then_some(turn.text.ms),
+                    output_tokens: turn.text.tokens,
+                };
+                self.result.add(
+                    turn.model,
+                    id.into(),
+                    timing,
+                    turn.requests.into_iter().map(|(i, text)| {
+                        (
+                            format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{rollout}:{i}"),
+                            text,
+                        )
+                    }),
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn performance_file(
+    path: &Path,
+) -> Result<super::session_performance::FileTimings, AppError> {
+    let mut timing = CodexPerformance::default();
+    read_codex_file(path, thread_id_from_filename(path), Some(&mut timing))?;
+    Ok(timing.result)
+}
+
+fn read_codex_file(
+    file_path: &Path,
+    root_thread_id: Option<String>,
+    mut performance: Option<&mut CodexPerformance>,
+) -> Result<ParsedCodexFile, AppError> {
     let file =
         fs::File::open(file_path).map_err(|e| AppError::Config(format!("无法打开文件: {e}")))?;
     let mut reader = BufReader::new(file);
@@ -848,10 +965,25 @@ fn parse_codex_file(
         let is_event_msg = line.contains("\"event_msg\"");
         let is_turn_context = line.contains("\"turn_context\"");
         let is_session_meta = line.contains("\"session_meta\"");
-        if !is_event_msg && !is_turn_context && !is_session_meta {
+        let is_response_usage = performance.is_some() && line.contains("\"token_usage_record\"");
+        if !is_event_msg && !is_turn_context && !is_session_meta && !is_response_usage {
             continue;
         }
-        if is_event_msg && !line.contains("\"token_count\"") {
+        if is_event_msg
+            && !line.contains("\"token_count\"")
+            && (performance.is_none()
+                || ![
+                    "\"task_started\"",
+                    "\"task_complete\"",
+                    "\"turn_started\"",
+                    "\"turn_complete\"",
+                    "\"turn_aborted\"",
+                    "\"Reasoning\"",
+                    "\"AgentMessage\"",
+                ]
+                .iter()
+                .any(|tag| line.contains(tag)))
+        {
             continue;
         }
 
@@ -919,6 +1051,39 @@ fn parse_codex_file(
                         .and_then(serde_json::Value::as_str)
                     {
                         current_model = normalize_codex_model(model);
+                        if let Some(turn) = performance
+                            .as_deref_mut()
+                            .and_then(|p| p.turns.get_mut(payload["turn_id"].as_str()?))
+                        {
+                            if turn.model.is_empty() {
+                                turn.model.clone_from(&current_model);
+                            }
+                        }
+                    }
+                }
+            }
+            "token_usage_record" => {
+                let payload = &value["payload"];
+                if payload["thread_id"].as_str() != meta_thread_id.as_deref() {
+                    if let Some(turn) = performance
+                        .as_deref_mut()
+                        .and_then(|p| p.turns.get_mut(payload["turn_id"].as_str()?))
+                    {
+                        turn.inherited = true;
+                    }
+                    continue;
+                }
+                if let (Some(turn), Some(id)) = (
+                    performance
+                        .as_deref_mut()
+                        .and_then(|p| p.turns.get_mut(payload["turn_id"].as_str()?)),
+                    payload["response_id"].as_str(),
+                ) {
+                    if turn.responses.insert(id.to_owned()) {
+                        let text = std::mem::take(&mut turn.response_text);
+                        if let Some(usage) = parse_signature_counters(payload.get("usage")) {
+                            turn.completed.entry(usage).or_default().push_back(text);
+                        }
                     }
                 }
             }
@@ -926,6 +1091,11 @@ fn parse_codex_file(
                 let Some(payload) = value.get("payload") else {
                     continue;
                 };
+                if let (Some(perf), Some(rollout)) =
+                    (performance.as_deref_mut(), root_thread_id.as_deref())
+                {
+                    perf.event(payload, rollout, meta_thread_id.as_deref());
+                }
                 if payload.get("type").and_then(serde_json::Value::as_str) != Some("token_count") {
                     continue;
                 }
@@ -1003,6 +1173,31 @@ fn parse_codex_file(
                     Some(event_index)
                 };
 
+                if let (Some(perf), Some(index)) = (performance.as_deref_mut(), nonzero_index) {
+                    let turn = if let Some(id) = payload["turn_id"].as_str() {
+                        perf.turns.get_mut(id)
+                    } else if perf.turns.len() == 1 {
+                        perf.turns.values_mut().next()
+                    } else {
+                        None
+                    };
+                    if let Some(turn) = turn {
+                        // token_count has no response ID. Match the native completion's
+                        // full per-response usage before assigning its text to a billed row.
+                        let text = signature
+                            .last
+                            .as_ref()
+                            .and_then(|usage| turn.completed.get_mut(usage))
+                            .and_then(VecDeque::pop_front)
+                            .filter(|s| s.ms > 0);
+                        turn.requests.push((index, text));
+                        if turn.model.is_empty() {
+                            turn.model.clone_from(&current_model);
+                        } else if turn.model != current_model {
+                            turn.model = "mixed".into();
+                        }
+                    }
+                }
                 token_events.push(ParsedTokenEvent {
                     line_offset,
                     signature,

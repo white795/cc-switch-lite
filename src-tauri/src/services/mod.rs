@@ -17,6 +17,7 @@ pub mod proxy;
 pub mod s3;
 pub mod s3_auto_sync;
 pub mod s3_sync;
+pub mod session_performance;
 pub mod session_usage;
 pub mod session_usage_agy;
 pub mod session_usage_codex;

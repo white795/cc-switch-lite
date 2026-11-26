@@ -75,7 +75,7 @@ const APP_FILTER_ICON: Record<AppType, string> = {
   opencode: "opencode",
   pi: "pi",
   mcode: "minimax",
-  agy: "google",
+  agy: "antigravity",
 };
 
 // Select 的 "all" 哨兵和用户自定义名称同处一个值域——真有来源/模型叫 "all"
@@ -86,6 +86,7 @@ const decodeOptionValue = (value: string) =>
   value === "all" ? undefined : value.slice(DYNAMIC_OPTION_PREFIX.length);
 
 interface UsageDashboardProps {
+  initialApp?: AppTypeFilter;
   refreshIntervalMs?: number;
   onRefreshIntervalChange?: (next: number) => Promise<boolean> | boolean | void;
   sessionAutoSyncEnabled?: boolean;
@@ -95,6 +96,7 @@ interface UsageDashboardProps {
 }
 
 export function UsageDashboard({
+  initialApp = "all",
   refreshIntervalMs: savedRefreshIntervalMs,
   onRefreshIntervalChange,
   sessionAutoSyncEnabled = true,
@@ -103,7 +105,7 @@ export function UsageDashboard({
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [range, setRange] = useState<UsageRangeSelection>({ preset: "today" });
-  const [appType, setAppType] = useState<AppTypeFilter>("all");
+  const [appType, setAppType] = useState<AppTypeFilter>(initialApp);
   const [providerName, setProviderName] = useState<string | undefined>(
     undefined,
   );

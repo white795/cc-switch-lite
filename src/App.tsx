@@ -110,6 +110,8 @@ import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
 import {
   APP_IDS,
   DEFAULT_VISIBLE_APPS,
+  HOME_APP_IDS,
+  type HomeAppId,
   isProxyAppId,
 } from "@/config/appConfig";
 
@@ -139,9 +141,9 @@ const DEFAULT_DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px
 const HEADER_HEIGHT = 64; // px
 
 const STORAGE_KEY = "cc-switch-last-app";
-const getInitialApp = (): AppId => {
+const getInitialApp = (): Exclude<AppId, "gemini"> => {
   const saved = localStorage.getItem(STORAGE_KEY) as AppId | null;
-  if (saved && APP_IDS.includes(saved)) {
+  if (saved && saved !== "gemini" && APP_IDS.includes(saved)) {
     return saved;
   }
   return "claude";
@@ -177,10 +179,16 @@ function App() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
-  const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
+  const [activeApp, setActiveApp] = useState(getInitialApp);
+  const [agyHome, setAgyHome] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved === "agy" || saved === "gemini";
+  });
+  const homeApp = agyHome ? "agy" : activeApp;
   const sharedFeatureApp: AppId =
     activeApp === "claude-desktop" ? "claude" : activeApp;
   const [currentView, setCurrentView] = useState<View>(getInitialView);
+  const isProviderHome = currentView === "providers" && !agyHome;
   const [skillsDiscoverySource, setSkillsDiscoverySource] =
     useState<SkillsPageSource>("repos");
   const [settingsDefaultTab, setSettingsDefaultTab] = useState("general");
@@ -214,15 +222,16 @@ function App() {
     [settingsData?.visibleApps],
   );
 
-  const getFirstVisibleApp = (): AppId => {
-    return APP_IDS.find((app) => visibleApps[app]) ?? "claude";
+  const selectHomeApp = (app: HomeAppId) => {
+    setAgyHome(app === "agy");
+    if (app !== "agy") setActiveApp(app);
   };
 
   useEffect(() => {
-    if (!visibleApps[activeApp]) {
-      setActiveApp(getFirstVisibleApp());
+    if (!visibleApps[homeApp]) {
+      selectHomeApp(HOME_APP_IDS.find((app) => visibleApps[app]) ?? "claude");
     }
-  }, [visibleApps, activeApp]);
+  }, [visibleApps, homeApp]);
 
   // Fallback from sessions view when switching to an app without session support
   useEffect(() => {
@@ -237,7 +246,6 @@ function App() {
       sharedFeatureApp !== "grokbuild" &&
       sharedFeatureApp !== "opencode" &&
       sharedFeatureApp !== "openclaw" &&
-      sharedFeatureApp !== "gemini" &&
       sharedFeatureApp !== "hermes" &&
       sharedFeatureApp !== "pi" &&
       sharedFeatureApp !== "mcode"
@@ -263,7 +271,7 @@ function App() {
   useUsageCacheBridge();
 
   useLayoutEffect(() => {
-    if (currentView !== "providers") return;
+    if (!isProviderHome) return;
 
     for (const container of [
       mainScrollRef.current,
@@ -274,7 +282,7 @@ function App() {
         container.scrollLeft = 0;
       }
     }
-  }, [activeApp, currentView]);
+  }, [activeApp, isProviderHome]);
 
   const promptPanelRef = useRef<PromptPanelHandle>(null);
   const [promptPrimaryAction, setPromptPrimaryAction] =
@@ -316,7 +324,7 @@ function App() {
   const currentProviderId = data?.currentProviderId ?? "";
   const isOpenClawView =
     activeApp === "openclaw" &&
-    (currentView === "providers" ||
+    (isProviderHome ||
       currentView === "workspace" ||
       currentView === "sessions" ||
       currentView === "openclawEnv" ||
@@ -331,7 +339,6 @@ function App() {
     sharedFeatureApp === "grokbuild" ||
     sharedFeatureApp === "opencode" ||
     sharedFeatureApp === "openclaw" ||
-    sharedFeatureApp === "gemini" ||
     sharedFeatureApp === "hermes" ||
     sharedFeatureApp === "pi" ||
     sharedFeatureApp === "mcode";
@@ -1037,6 +1044,7 @@ function App() {
               onOpenChange={() => setCurrentView("providers")}
               onImportSuccess={handleImportSuccess}
               defaultTab={settingsDefaultTab}
+              initialUsageApp={agyHome ? "agy" : undefined}
             />
           );
         case "prompts":
@@ -1111,6 +1119,7 @@ function App() {
         case "openclawAgents":
           return <AgentsDefaultsPanel />;
         default:
+          if (agyHome) return <SessionManagerPage appId="agy" />;
           return (
             <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
               <div
@@ -1351,7 +1360,9 @@ function App() {
             ) : (
               <div className="flex items-center gap-2">
                 <RoutingActivationBrand
-                  active={isProxyRunning && isCurrentAppTakeoverActive}
+                  active={
+                    !agyHome && isProxyRunning && isCurrentAppTakeoverActive
+                  }
                   contextKey={activeApp}
                   ready={
                     proxyStatus !== undefined && takeoverStatus !== undefined
@@ -1375,7 +1386,7 @@ function App() {
                     setCurrentView("settings");
                   }}
                 />
-                {isCurrentAppTakeoverActive && (
+                {(agyHome || isCurrentAppTakeoverActive) && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -1396,7 +1407,7 @@ function App() {
           </div>
 
           <div className="flex flex-1 min-w-0 items-center justify-end gap-1.5">
-            {currentView === "providers" &&
+            {isProviderHome &&
               (activeApp === "claude-desktop" || proxyAppId) && (
                 <div
                   className="flex shrink-0 items-center gap-1.5"
@@ -1416,7 +1427,7 @@ function App() {
                   ) : null}
                 </div>
               )}
-            {currentView === "providers" &&
+            {isProviderHome &&
               activeApp !== "mcode" &&
               (settingsData?.showProfileSwitcher ?? true) && (
                 <div
@@ -1431,8 +1442,8 @@ function App() {
             <div className="flex flex-1 min-w-0 items-center justify-end overflow-hidden py-4">
               {currentView === "providers" && (
                 <AppSwitcher
-                  activeApp={activeApp}
-                  onSwitch={setActiveApp}
+                  activeApp={homeApp}
+                  onSwitch={selectHomeApp}
                   visibleApps={visibleApps}
                 />
               )}
@@ -1589,7 +1600,7 @@ function App() {
                     )}
                   </>
                 )}
-                {currentView === "providers" && (
+                {isProviderHome && (
                   <>
                     <div className="flex items-center gap-1 p-1 bg-muted rounded-xl">
                       <AnimatePresence mode="wait">

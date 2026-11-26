@@ -27,12 +27,12 @@ import {
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { UsageDateRangePicker } from "./UsageDateRangePicker";
 import {
-  formatOutputTokensPerSecond,
   fmtInt,
   fmtUsd,
   getLocaleFromLanguage,
   parseFiniteNumber,
 } from "./format";
+import { RequestSpeed, RequestTime } from "./PerformanceCells";
 
 interface RequestLogTableProps {
   range: UsageRangeSelection;
@@ -271,15 +271,7 @@ export function RequestLogTable({
                         <TableCell className="text-center px-1.5">
                           <div className="tabular-nums">
                             {fmtInt(log.outputTokens, locale)}
-                            {(() => {
-                              const tpsStr = formatOutputTokensPerSecond(log);
-                              if (tpsStr == null) return null;
-                              return (
-                                <span className="text-muted-foreground text-xs">
-                                  /{tpsStr} tps
-                                </span>
-                              );
-                            })()}
+                            <RequestSpeed log={log} />
                           </div>
                         </TableCell>
                         <TableCell className="text-center px-1.5">
@@ -303,12 +295,7 @@ export function RequestLogTable({
                             )}
                         </TableCell>
                         <TableCell className="text-center whitespace-nowrap text-xs tabular-nums">
-                          {(log.latencyMs / 1000).toFixed(1)}s
-                          {log.firstTokenMs != null && (
-                            <span className="text-muted-foreground">
-                              /{(log.firstTokenMs / 1000).toFixed(1)}s
-                            </span>
-                          )}
+                          <RequestTime log={log} />
                         </TableCell>
                         <TableCell className="text-center">
                           <span

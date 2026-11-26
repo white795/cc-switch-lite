@@ -82,41 +82,64 @@ pub fn get_provider_stats(
 
 /// 获取模型统计
 #[tauri::command]
-pub fn get_model_stats(
+pub async fn get_model_stats(
     state: State<'_, AppState>,
     start_date: Option<i64>,
     end_date: Option<i64>,
     app_type: Option<String>,
     provider_name: Option<String>,
     model: Option<String>,
+    include_performance: Option<bool>,
 ) -> Result<Vec<ModelStats>, AppError> {
-    state.db.get_model_stats(
-        start_date,
-        end_date,
-        app_type.as_deref(),
-        provider_name.as_deref(),
-        model.as_deref(),
-    )
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.model_stats_with_performance(
+            start_date,
+            end_date,
+            app_type.as_deref(),
+            provider_name.as_deref(),
+            model.as_deref(),
+            include_performance.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| AppError::Message(e.to_string()))?
 }
 
 /// 获取请求日志列表
 #[tauri::command]
-pub fn get_request_logs(
+pub async fn get_request_logs(
     state: State<'_, AppState>,
     filters: LogFilters,
     page: u32,
     page_size: u32,
 ) -> Result<PaginatedLogs, AppError> {
-    state.db.get_request_logs(&filters, page, page_size)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut logs = db.get_request_logs(&filters, page, page_size)?;
+        crate::services::session_performance::enrich_logs(&mut logs.data);
+        Ok(logs)
+    })
+    .await
+    .map_err(|e| AppError::Message(e.to_string()))?
 }
 
 /// 获取单个请求详情
 #[tauri::command]
-pub fn get_request_detail(
+pub async fn get_request_detail(
     state: State<'_, AppState>,
     request_id: String,
 ) -> Result<Option<RequestLogDetail>, AppError> {
-    state.db.get_request_detail(&request_id)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut detail = db.get_request_detail(&request_id)?;
+        if let Some(log) = detail.as_mut() {
+            crate::services::session_performance::enrich_logs(std::slice::from_mut(log));
+        }
+        Ok(detail)
+    })
+    .await
+    .map_err(|e| AppError::Message(e.to_string()))?
 }
 
 /// 获取模型定价列表

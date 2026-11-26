@@ -1,6 +1,20 @@
 #![allow(non_snake_case)]
 
+use crate::services::session_performance::{session_summary, PerformanceSummary};
 use crate::session_manager;
+
+#[tauri::command]
+pub async fn get_session_performance(
+    providerId: String,
+    sourcePath: String,
+) -> Result<Vec<PerformanceSummary>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        session_summary(&providerId, std::path::Path::new(&sourcePath))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 pub async fn list_sessions() -> Result<Vec<session_manager::SessionMeta>, String> {

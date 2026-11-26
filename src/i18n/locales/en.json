@@ -1,4 +1,19 @@
 {
+  "performance": {
+    "timeAndFirst": "Duration / first token",
+    "turn": "Turn",
+    "text": "Reply text",
+    "inclusive": "incl. wait",
+    "generation": "Generation",
+    "firstP50": "Median TTFT",
+    "blockP50": "Median first block",
+    "hint": {
+      "agy": "AGY reports first-token and streaming times. Speed uses the streaming time.",
+      "codex": "Duration and first token cover the turn. Reply-text speed uses the measured content tokens and streaming time of this response.",
+      "claude": "Estimates run from the request record, or its directly linked input, to the first and last saved content blocks. Throughput includes waiting.",
+      "pi": "Pi records overall request duration. Throughput includes the wait for output."
+    }
+  },
   "app": {
     "title": "CC Switch",
     "description": "All-in-One Assistant for Claude Code, Codex & Gemini CLI"

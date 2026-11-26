@@ -97,6 +97,8 @@ pub struct ModelStats {
     pub total_tokens: u64,
     pub total_cost: String,
     pub avg_cost_per_request: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub performance: Vec<super::session_performance::PerformanceSummary>,
 }
 
 /// 请求日志过滤器
@@ -150,6 +152,10 @@ pub struct RequestLogDetail {
     pub latency_ms: u64,
     pub first_token_ms: Option<u64>,
     pub duration_ms: Option<u64>,
+    #[serde(skip)]
+    pub(super) session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_timing: Option<super::session_performance::SessionTiming>,
     pub status_code: u16,
     pub error_message: Option<String>,
     pub created_at: i64,
@@ -160,15 +166,15 @@ pub struct RequestLogDetail {
     pub pricing_model: Option<String>,
 }
 
-/// 把 26 列的查询结果映射为 `RequestLogDetail`。
+/// 把 27 列的查询结果映射为 `RequestLogDetail`。
 ///
-/// 调用方的 SELECT **必须**按以下顺序返回 26 列：
+/// 调用方的 SELECT **必须**按以下顺序返回 27 列：
 /// `request_id, provider_id, provider_name, app_type, model, request_model,
 ///  cost_multiplier, input_tokens, output_tokens, cache_read_tokens,
 ///  cache_creation_tokens, input_cost_usd, output_cost_usd, cache_read_cost_usd,
 ///  cache_creation_cost_usd, total_cost_usd, is_streaming, latency_ms,
 ///  first_token_ms, duration_ms, status_code, error_message, created_at,
-///  data_source, pricing_model, input_token_semantics`
+///  data_source, pricing_model, input_token_semantics, session_id`
 ///
 /// 不需要 provider_name 时（如 backfill）SELECT `NULL AS provider_name` 占位即可。
 fn row_to_request_log_detail(row: &rusqlite::Row<'_>) -> rusqlite::Result<RequestLogDetail> {
@@ -201,6 +207,8 @@ fn row_to_request_log_detail(row: &rusqlite::Row<'_>) -> rusqlite::Result<Reques
         data_source: row.get(23)?,
         pricing_model: row.get(24)?,
         input_token_semantics: row.get::<_, i64>(25)?,
+        session_id: row.get(26)?,
+        session_timing: None,
     })
 }
 
@@ -1416,6 +1424,25 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<ModelStats>, AppError> {
+        self.model_stats_with_performance(
+            start_date,
+            end_date,
+            app_type,
+            provider_name,
+            model,
+            false,
+        )
+    }
+
+    pub fn model_stats_with_performance(
+        &self,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+        include_performance: bool,
+    ) -> Result<Vec<ModelStats>, AppError> {
         let conn = lock_conn!(self.conn);
 
         let mut detail_conditions = vec![effective_usage_log_filter("l")];
@@ -1523,9 +1550,11 @@ impl Database {
         );
 
         let mut stmt = conn.prepare(&sql)?;
-        let mut params: Vec<Box<dyn rusqlite::ToSql>> = detail_params;
-        params.extend(rollup_params);
-        let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let param_refs: Vec<&dyn rusqlite::ToSql> = detail_params
+            .iter()
+            .chain(&rollup_params)
+            .map(|p| p.as_ref())
+            .collect();
         let row_mapper = |row: &rusqlite::Row| {
             let request_count: i64 = row.get(1)?;
             let total_cost: f64 = row.get(3)?;
@@ -1541,6 +1570,7 @@ impl Database {
                 total_tokens: row.get::<_, i64>(2)? as u64,
                 total_cost: format!("{total_cost:.6}"),
                 avg_cost_per_request: format!("{avg_cost:.6}"),
+                performance: Vec::new(),
             })
         };
 
@@ -1551,6 +1581,32 @@ impl Database {
             stats.push(row?);
         }
 
+        drop(stmt);
+        if include_performance {
+            let keys = {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT l.request_id, l.data_source, l.session_id, {detail_model}
+                     FROM proxy_request_logs l {detail_join} {detail_where}
+                     AND l.data_source IN ('agy_session', 'session_log', 'codex_session', 'pi_session')"
+                ))?;
+                let rows =
+                    stmt.query_map(rusqlite::params_from_iter(detail_params.iter()), |row| {
+                        Ok(super::session_performance::RequestRef {
+                            id: row.get(0)?,
+                            source: row.get(1)?,
+                            session: row.get(2)?,
+                            model: row.get(3)?,
+                        })
+                    })?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            drop(conn);
+            for summary in super::session_performance::model_summaries(&keys) {
+                if let Some(stat) = stats.iter_mut().find(|stat| stat.model == summary.model) {
+                    stat.performance.push(summary);
+                }
+            }
+        }
         Ok(stats)
     }
 
@@ -1625,7 +1681,7 @@ impl Database {
                     l.input_cost_usd, l.output_cost_usd, l.cache_read_cost_usd, l.cache_creation_cost_usd, l.total_cost_usd,
                     l.is_streaming, l.latency_ms, l.first_token_ms, l.duration_ms,
                     l.status_code, l.error_message, l.created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics
+                    l.input_token_semantics, l.session_id
              FROM proxy_request_logs l
              LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
              {where_clause}
@@ -1668,8 +1724,8 @@ impl Database {
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
                     input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
                     is_streaming, latency_ms, first_token_ms, duration_ms,
-                    status_code, error_message, created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics
+                    status_code, error_message, l.created_at, l.data_source, l.pricing_model,
+                    l.input_token_semantics, l.session_id
              FROM proxy_request_logs l
              LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
              WHERE l.request_id = ?"
@@ -1825,7 +1881,7 @@ impl Database {
                         input_cost_usd, output_cost_usd, cache_read_cost_usd,
                         cache_creation_cost_usd, total_cost_usd, is_streaming, latency_ms,
                         first_token_ms, duration_ms, status_code, error_message, created_at,
-                        data_source, pricing_model, input_token_semantics
+                        data_source, pricing_model, input_token_semantics, session_id
              FROM proxy_request_logs
              WHERE CAST(total_cost_usd AS REAL) <= 0
                AND (input_tokens > 0 OR output_tokens > 0
