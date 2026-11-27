@@ -132,7 +132,7 @@ fn claude_file(path: &Path) -> Result<FileTimings, AppError> {
         block.finished |= msg["stop_reason"].as_str().is_some();
         block.messages.insert(format!(
             "{}{id}",
-            crate::proxy::usage::parser::SESSION_REQUEST_ID_PREFIX
+            crate::usage::SESSION_REQUEST_ID_PREFIX
         ));
         block.model = msg["model"].as_str().unwrap_or("unknown").to_owned();
         // Usage is repeated across blocks of the same response.

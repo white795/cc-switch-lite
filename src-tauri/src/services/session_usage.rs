@@ -11,8 +11,8 @@
 use crate::config::get_claude_config_dir;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
-use crate::proxy::usage::calculator::{CostCalculator, ModelPricing};
-use crate::proxy::usage::parser::TokenUsage;
+use crate::usage::calculator::{CostCalculator, ModelPricing};
+use crate::usage::TokenUsage;
 use crate::services::usage_stats::{
     effective_usage_log_filter, find_model_pricing, should_skip_session_insert, DedupKey,
 };
@@ -658,7 +658,7 @@ fn sync_single_file(
 
         let request_id = format!(
             "{}{}",
-            crate::proxy::usage::parser::SESSION_REQUEST_ID_PREFIX,
+            crate::usage::SESSION_REQUEST_ID_PREFIX,
             msg.message_id
         );
 
@@ -841,7 +841,6 @@ fn insert_session_log_entry_on_conn(
         cache_read_tokens: msg.cache_read_tokens,
         cache_creation_tokens: msg.cache_creation_tokens,
         model: Some(msg.model.clone()),
-        message_id: None,
     };
 
     let pricing = find_model_pricing_for_session(conn, &msg.model);
@@ -1408,7 +1407,7 @@ mod tests {
                 "SELECT COUNT(*) FROM proxy_request_logs WHERE request_id = ?1",
                 rusqlite::params![format!(
                     "{}msg_x",
-                    crate::proxy::usage::parser::SESSION_REQUEST_ID_PREFIX
+                    crate::usage::SESSION_REQUEST_ID_PREFIX
                 )],
                 |row| row.get(0),
             )?;
@@ -1472,7 +1471,7 @@ mod tests {
             "SELECT COUNT(*) FROM proxy_request_logs WHERE request_id = ?1",
             rusqlite::params![format!(
                 "{}msg_a",
-                crate::proxy::usage::parser::SESSION_REQUEST_ID_PREFIX
+                crate::usage::SESSION_REQUEST_ID_PREFIX
             )],
             |row| row.get(0),
         )?;

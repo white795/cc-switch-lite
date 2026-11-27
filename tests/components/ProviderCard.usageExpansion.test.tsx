@@ -59,7 +59,6 @@ function renderCard({
         provider={provider}
         appId="claude"
         isCurrent={true}
-        isProxyRunning={false}
         onSwitch={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}

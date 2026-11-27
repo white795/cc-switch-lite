@@ -525,12 +525,8 @@ requires_openai_auth = true
     );
 }
 
-#[tokio::test(flavor = "current_thread")]
-#[allow(
-    clippy::await_holding_lock,
-    reason = "this integration-style test must serialize global test HOME and settings mutations across async takeover calls"
-)]
-async fn codex_official_to_deepseek_then_takeover_enters_and_restores_proxy_managed_live_config() {
+#[test]
+fn codex_official_to_deepseek_preserves_native_login() {
     let _guard = test_mutex().lock().expect("acquire test mutex");
     reset_test_fs();
     enable_codex_official_auth_preservation();
@@ -599,14 +595,6 @@ wire_api = "responses"
 
     let state = create_test_state_with_config(&initial_config).expect("create test state");
 
-    let mut proxy_config = state.db.get_proxy_config().await.expect("get proxy config");
-    proxy_config.listen_port = 0;
-    state
-        .db
-        .update_proxy_config(proxy_config)
-        .await
-        .expect("use ephemeral proxy port");
-
     ProviderService::switch(&state, AppType::Codex, "deepseek-provider")
         .expect("switch from official subscription to DeepSeek");
 
@@ -626,83 +614,6 @@ wire_api = "responses"
     assert!(
         config_after_switch.contains("deepseek-key"),
         "normal switch should inject the DeepSeek key into config.toml"
-    );
-
-    state
-        .proxy_service
-        .set_takeover_for_app("codex", true)
-        .await
-        .expect("enable Codex takeover");
-    let proxy_status = state
-        .proxy_service
-        .get_status()
-        .await
-        .expect("read proxy status after takeover");
-    let codex_proxy_base_url = format!("http://127.0.0.1:{}/v1", proxy_status.port);
-
-    let auth_after_takeover: serde_json::Value =
-        read_json_file(&cc_switch_lib::get_codex_auth_path()).expect("read auth after takeover");
-    assert_eq!(
-        auth_after_takeover, oauth_auth,
-        "enabling takeover must not rewrite Codex OAuth auth.json"
-    );
-
-    let config_after_takeover =
-        std::fs::read_to_string(cc_switch_lib::get_codex_config_path()).expect("read config");
-    assert!(
-        config_after_takeover.contains(&codex_proxy_base_url),
-        "enabling takeover should point Codex config.toml at the local proxy"
-    );
-    assert!(
-        config_after_takeover.contains("PROXY_MANAGED"),
-        "enabling takeover should move the proxy placeholder into config.toml"
-    );
-    assert!(
-        !config_after_takeover.contains("https://api.deepseek.com/v1"),
-        "takeover live config should not keep the upstream DeepSeek endpoint"
-    );
-
-    let backup = state
-        .db
-        .get_live_backup("codex")
-        .await
-        .expect("read Codex backup")
-        .expect("backup exists after takeover");
-    let backup_value: serde_json::Value =
-        serde_json::from_str(&backup.original_config).expect("parse backup");
-    let backup_config = backup_value
-        .get("config")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default();
-    assert!(
-        backup_config.contains("https://api.deepseek.com/v1")
-            && backup_config.contains("deepseek-key"),
-        "takeover backup should remain the restorable DeepSeek config"
-    );
-
-    state
-        .proxy_service
-        .set_takeover_for_app("codex", false)
-        .await
-        .expect("disable Codex takeover");
-
-    let restored_auth: serde_json::Value =
-        read_json_file(&cc_switch_lib::get_codex_auth_path()).expect("read restored auth");
-    assert_eq!(
-        restored_auth, oauth_auth,
-        "disabling takeover should restore without replacing OAuth auth.json"
-    );
-
-    let restored_config = std::fs::read_to_string(cc_switch_lib::get_codex_config_path())
-        .expect("read restored config");
-    assert!(
-        restored_config.contains("https://api.deepseek.com/v1")
-            && restored_config.contains("deepseek-key"),
-        "disabling takeover should restore the selected DeepSeek live config"
-    );
-    assert!(
-        !restored_config.contains("PROXY_MANAGED"),
-        "restored live config must not keep the proxy placeholder"
     );
 }
 
@@ -1771,7 +1682,12 @@ fn switch_codex_projects_mcp_despite_broken_claude_json() {
 fn sync_all_enabled_reports_broken_app_but_projects_the_rest() {
     let _guard = test_mutex().lock().expect("acquire test mutex");
     reset_test_fs();
-    let _home = ensure_test_home();
+    let home = ensure_test_home();
+    assert_eq!(
+        cc_switch_lib::hermes_config::get_hermes_dir(),
+        home.join(".hermes"),
+        "cross-app MCP sync must not inherit the real HERMES_HOME"
+    );
 
     write_codex_live_atomic(&json!({ "OPENAI_API_KEY": "sk" }), Some("")).expect("seed codex live");
 
@@ -2042,257 +1958,6 @@ requires_openai_auth = true
         Some("aihubmix"),
         "profile overrides should be restored to provider b's storage-specific id"
     );
-}
-
-#[test]
-fn sync_current_provider_for_app_keeps_live_takeover_and_updates_restore_backup() {
-    let _guard = test_mutex().lock().expect("acquire test mutex");
-    reset_test_fs();
-    let _home = ensure_test_home();
-
-    let mut config = MultiAppConfig::default();
-    {
-        let manager = config
-            .get_manager_mut(&AppType::Claude)
-            .expect("claude manager");
-        manager.current = "current-provider".to_string();
-
-        let mut provider = Provider::with_id(
-            "current-provider".to_string(),
-            "Current".to_string(),
-            json!({
-                "env": {
-                    "ANTHROPIC_AUTH_TOKEN": "real-token",
-                    "ANTHROPIC_BASE_URL": "https://claude.example"
-                }
-            }),
-            None,
-        );
-        provider.meta = Some(ProviderMeta {
-            common_config_enabled: Some(true),
-            ..Default::default()
-        });
-
-        manager
-            .providers
-            .insert("current-provider".to_string(), provider);
-    }
-
-    let state = create_test_state_with_config(&config).expect("create test state");
-    state
-        .db
-        .set_config_snippet(
-            AppType::Claude.as_str(),
-            Some(r#"{ "includeCoAuthoredBy": false }"#.to_string()),
-        )
-        .expect("set common config snippet");
-
-    let taken_over_live = json!({
-        "env": {
-            "ANTHROPIC_BASE_URL": "http://127.0.0.1:5000",
-            "ANTHROPIC_AUTH_TOKEN": "PROXY_MANAGED"
-        }
-    });
-    let settings_path = get_claude_settings_path();
-    std::fs::create_dir_all(settings_path.parent().expect("settings dir")).expect("create dir");
-    std::fs::write(
-        &settings_path,
-        serde_json::to_string_pretty(&taken_over_live).expect("serialize taken over live"),
-    )
-    .expect("write taken over live");
-
-    futures::executor::block_on(state.db.save_live_backup("claude", "{\"env\":{}}"))
-        .expect("seed live backup");
-
-    let mut proxy_config = futures::executor::block_on(state.db.get_proxy_config_for_app("claude"))
-        .expect("get proxy config");
-    proxy_config.enabled = true;
-    futures::executor::block_on(state.db.update_proxy_config_for_app(proxy_config))
-        .expect("enable takeover");
-
-    ProviderService::sync_current_provider_for_app(&state, AppType::Claude)
-        .expect("sync current provider should succeed");
-
-    let live_after: serde_json::Value =
-        read_json_file(&settings_path).expect("read live settings after sync");
-    assert_eq!(
-        live_after, taken_over_live,
-        "sync should not overwrite live config while takeover is active"
-    );
-
-    let backup = futures::executor::block_on(state.db.get_live_backup("claude"))
-        .expect("get live backup")
-        .expect("backup exists");
-    let backup_value: serde_json::Value =
-        serde_json::from_str(&backup.original_config).expect("parse backup value");
-
-    assert_eq!(
-        backup_value
-            .get("includeCoAuthoredBy")
-            .and_then(|v| v.as_bool()),
-        Some(false),
-        "restore backup should receive the updated effective config"
-    );
-    assert_eq!(
-        backup_value
-            .get("env")
-            .and_then(|v| v.get("ANTHROPIC_AUTH_TOKEN"))
-            .and_then(|v| v.as_str()),
-        Some("real-token"),
-        "restore backup should preserve the provider token rather than proxy placeholder"
-    );
-}
-
-#[test]
-fn switch_codex_provider_with_takeover_live_but_stopped_proxy_keeps_proxy_live_config() {
-    let _guard = test_mutex().lock().expect("acquire test mutex");
-    reset_test_fs();
-    enable_codex_official_auth_preservation();
-    let _home = ensure_test_home();
-
-    let oauth_auth = json!({
-        "auth_mode": "chatgpt",
-        "tokens": {
-            "access_token": "oauth-access",
-            "id_token": "oauth-id"
-        }
-    });
-    let old_provider_config = r#"model_provider = "deepseek"
-model = "deepseek-chat"
-
-[model_providers.deepseek]
-name = "DeepSeek"
-base_url = "https://api.deepseek.com/v1"
-wire_api = "responses"
-experimental_bearer_token = "old-key"
-"#;
-    let proxy_live_config = r#"model_provider = "deepseek"
-model = "deepseek-chat"
-
-[model_providers.deepseek]
-name = "DeepSeek"
-base_url = "http://127.0.0.1:15721/v1"
-wire_api = "responses"
-experimental_bearer_token = "PROXY_MANAGED"
-"#;
-    write_codex_live_atomic(&oauth_auth, Some(proxy_live_config))
-        .expect("seed taken-over Codex live config");
-
-    let mut config = MultiAppConfig::default();
-    {
-        let manager = config
-            .get_manager_mut(&AppType::Codex)
-            .expect("codex manager");
-        manager.current = "old-provider".to_string();
-
-        let mut old_provider = Provider::with_id(
-            "old-provider".to_string(),
-            "DeepSeek Old".to_string(),
-            json!({
-                "auth": {"OPENAI_API_KEY": "old-key"},
-                "config": old_provider_config
-            }),
-            None,
-        );
-        old_provider.category = Some("custom".to_string());
-        manager
-            .providers
-            .insert("old-provider".to_string(), old_provider);
-
-        let mut new_provider = Provider::with_id(
-            "new-provider".to_string(),
-            "DeepSeek New".to_string(),
-            json!({
-                "auth": {"OPENAI_API_KEY": "new-key"},
-                "config": r#"model_provider = "deepseek-new"
-model = "deepseek-reasoner"
-
-[model_providers.deepseek-new]
-name = "DeepSeek New"
-base_url = "https://new.deepseek.example/v1"
-wire_api = "responses"
-"#
-            }),
-            None,
-        );
-        new_provider.category = Some("custom".to_string());
-        manager
-            .providers
-            .insert("new-provider".to_string(), new_provider);
-    }
-
-    let state = create_test_state_with_config(&config).expect("create test state");
-    futures::executor::block_on(
-        state.db.save_live_backup(
-            "codex",
-            &serde_json::to_string(&json!({
-                "auth": oauth_auth,
-                "config": old_provider_config
-            }))
-            .expect("serialize backup"),
-        ),
-    )
-    .expect("seed Codex live backup");
-
-    assert!(
-        !futures::executor::block_on(state.proxy_service.is_running()),
-        "fixture keeps the proxy server stopped"
-    );
-
-    ProviderService::switch(&state, AppType::Codex, "new-provider")
-        .expect("switch should update takeover backup instead of writing normal live config");
-
-    let auth_after: serde_json::Value =
-        read_json_file(&cc_switch_lib::get_codex_auth_path()).expect("read auth.json");
-    assert_eq!(
-        auth_after, oauth_auth,
-        "provider switch during takeover ownership must not rewrite Codex OAuth auth"
-    );
-
-    let live_config =
-        std::fs::read_to_string(cc_switch_lib::get_codex_config_path()).expect("read config.toml");
-    assert!(
-        live_config.contains("http://127.0.0.1:15721/v1"),
-        "live config should remain pointed at the local proxy"
-    );
-    assert!(
-        live_config.contains("PROXY_MANAGED"),
-        "live config should keep the proxy bearer placeholder"
-    );
-    assert!(
-        live_config.contains(r#"model_provider = "deepseek-new""#)
-            && live_config.contains(r#"name = "DeepSeek New""#),
-        "live config should update the Codex-visible provider label during takeover"
-    );
-    assert!(
-        !live_config.contains("https://new.deepseek.example/v1"),
-        "normal provider base_url must not overwrite taken-over live config"
-    );
-
-    let backup = futures::executor::block_on(state.db.get_live_backup("codex"))
-        .expect("get Codex backup")
-        .expect("backup exists");
-    let backup_value: serde_json::Value =
-        serde_json::from_str(&backup.original_config).expect("parse backup");
-    assert_eq!(
-        backup_value.get("auth"),
-        Some(&auth_after),
-        "restore backup should preserve the official OAuth auth"
-    );
-    let backup_config = backup_value
-        .get("config")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default();
-    assert!(
-        backup_config.contains("new-key") && backup_config.contains("deepseek-new"),
-        "restore backup should be rebuilt from the newly selected provider"
-    );
-
-    let current = state
-        .db
-        .get_current_provider(AppType::Codex.as_str())
-        .expect("get current provider");
-    assert_eq!(current.as_deref(), Some("new-provider"));
 }
 
 #[test]
@@ -3493,7 +3158,7 @@ fn provider_service_delete_current_provider_returns_error() {
 }
 
 #[test]
-fn recover_from_crash_without_backup_cleans_placeholder_instead_of_writing_it_back() {
+fn switch_rejects_legacy_takeover_without_writing_live_files() {
     let _guard = test_mutex().lock().expect("acquire test mutex");
     reset_test_fs();
     let _home = ensure_test_home();
@@ -3531,22 +3196,8 @@ fn recover_from_crash_without_backup_cleans_placeholder_instead_of_writing_it_ba
         .set_current_provider(AppType::Claude.as_str(), "default")
         .expect("set current provider");
 
-    futures::executor::block_on(state.proxy_service.recover_from_crash())
-        .expect("recover from crash");
-
-    let live_after: serde_json::Value =
-        read_json_file(&settings_path).expect("read live settings after recovery");
-    let env = live_after.get("env").cloned().unwrap_or_else(|| json!({}));
-    assert_ne!(
-        env.get("ANTHROPIC_AUTH_TOKEN").and_then(|v| v.as_str()),
-        Some("PROXY_MANAGED"),
-        "recovery must not write the placeholder back to live"
-    );
-    assert!(
-        env.get("ANTHROPIC_BASE_URL")
-            .and_then(|v| v.as_str())
-            .map(|url| !url.starts_with("http://127.0.0.1"))
-            .unwrap_or(true),
-        "recovery must drop the local proxy base URL"
-    );
+    let before = std::fs::read(&settings_path).expect("snapshot live settings");
+    ProviderService::switch(&state, AppType::Claude, "default")
+        .expect_err("legacy takeover settings must not be activated");
+    assert_eq!(std::fs::read(&settings_path).unwrap(), before);
 }

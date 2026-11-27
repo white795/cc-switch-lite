@@ -5,16 +5,14 @@ export const PROVIDER_TYPES = {
   XAI_OAUTH: "xai_oauth",
 } as const;
 
-// 托管 OAuth 供应商类型：真实凭据由本地代理按请求注入，因此无论上游是否
-// 需要格式转换，都必须开启路由接管才能通过认证。新增此类预设时只需把
-// providerType 加进本数组，needsRouting 判定即自动覆盖，无需逐个特判。
+// 识别旧版托管账号配置，避免将其当作原生登录使用。
 export const OAUTH_PROVIDER_TYPES: readonly string[] = [
   PROVIDER_TYPES.GITHUB_COPILOT,
   PROVIDER_TYPES.CODEX_OAUTH,
   PROVIDER_TYPES.XAI_OAUTH,
 ];
 
-/** 判断某 providerType 是否为托管 OAuth（凭据由代理注入、必须开启路由）。 */
+/** 判断旧版配置是否使用托管账号。 */
 export function isOAuthProviderType(
   providerType: string | null | undefined,
 ): boolean {

@@ -5,7 +5,7 @@ use super::sql_helpers::INPUT_TOKEN_SEMANTICS_FRESH;
 use super::usage_stats::find_model_pricing;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
-use crate::proxy::usage::{calculator::CostCalculator, parser::TokenUsage};
+use crate::usage::{calculator::CostCalculator, TokenUsage};
 use crate::session_manager::providers::agy;
 use rusqlite::params;
 use rust_decimal::Decimal;

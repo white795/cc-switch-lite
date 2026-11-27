@@ -31,6 +31,9 @@ export interface WebDavSyncResult {
 }
 
 export const settingsApi = {
+  getLogConfig: (): Promise<LogConfig> => invoke("get_log_config"),
+  setLogConfig: (config: LogConfig): Promise<boolean> =>
+    invoke("set_log_config", { config }),
   async get(): Promise<Settings> {
     return await invoke("get_settings");
   },
@@ -132,8 +135,6 @@ export const settingsApi = {
     return await invoke("import_config_from_file", { filePath });
   },
 
-  // ─── WebDAV sync ──────────────────────────────────────────
-
   async webdavTestConnection(
     settings: WebDavSyncSettings,
     preserveEmptyPassword = true,
@@ -167,8 +168,6 @@ export const settingsApi = {
   > {
     return await invoke("webdav_sync_fetch_remote_info");
   },
-
-  // ===== S3 Sync API =====
 
   async s3TestConnection(
     settings: S3SyncSettings,
@@ -275,30 +274,6 @@ export const settingsApi = {
   ): Promise<ToolInstallationReport[]> {
     return await invoke("probe_tool_installations", { tools });
   },
-
-  async getRectifierConfig(): Promise<RectifierConfig> {
-    return await invoke("get_rectifier_config");
-  },
-
-  async setRectifierConfig(config: RectifierConfig): Promise<boolean> {
-    return await invoke("set_rectifier_config", { config });
-  },
-
-  async getOptimizerConfig(): Promise<OptimizerConfig> {
-    return await invoke("get_optimizer_config");
-  },
-
-  async setOptimizerConfig(config: OptimizerConfig): Promise<boolean> {
-    return await invoke("set_optimizer_config", { config });
-  },
-
-  async getLogConfig(): Promise<LogConfig> {
-    return await invoke("get_log_config");
-  },
-
-  async setLogConfig(config: LogConfig): Promise<boolean> {
-    return await invoke("set_log_config", { config });
-  },
 };
 
 /** 单处工具安装的诊断信息（多处安装冲突检测）。字段对应后端 ToolInstallation。 */
@@ -319,25 +294,6 @@ export interface ToolInstallationReport {
   needs_confirmation: boolean;
   command: string;
   anchored: boolean;
-}
-
-export interface RectifierConfig {
-  enabled: boolean;
-  requestThinkingSignature: boolean;
-  requestThinkingBudget: boolean;
-  requestMediaFallback: boolean;
-  requestMediaHeuristic: boolean;
-}
-
-export interface OptimizerConfig {
-  enabled: boolean;
-  thinkingOptimizer: boolean;
-  cacheInjection: boolean;
-}
-
-export interface LogConfig {
-  enabled: boolean;
-  level: "error" | "warn" | "info" | "debug" | "trace";
 }
 
 export interface BackupEntry {
@@ -367,3 +323,8 @@ export const backupsApi = {
     await invoke("delete_db_backup", { filename });
   },
 };
+
+export interface LogConfig {
+  enabled: boolean;
+  level: "error" | "warn" | "info" | "debug" | "trace";
+}

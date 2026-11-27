@@ -371,9 +371,6 @@ describe("ProviderList Component", () => {
         }}
         currentProviderId="current-pi"
         appId="pi"
-        isProxyRunning
-        isProxyTakeover
-        activeProviderId="current-pi"
         onSwitch={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -394,18 +391,21 @@ describe("ProviderList Component", () => {
       expect(currentCards.at(-1)).toMatchObject({
         isCurrent: false,
         isRemovalProtected: false,
-        isProxyRunning: false,
-        isProxyTakeover: false,
-        isAutoFailoverEnabled: false,
-        activeProviderId: undefined,
-        onToggleFailover: undefined,
       });
       expect(inactiveCards.at(-1)).toMatchObject({
         isCurrent: false,
-        isProxyRunning: false,
-        isProxyTakeover: false,
       });
       expect(currentCards.at(-1)).not.toHaveProperty("piCurrentRoute");
+      for (const prop of [
+        "isProxyRunning",
+        "isProxyTakeover",
+        "isAutoFailoverEnabled",
+        "activeProviderId",
+        "onToggleFailover",
+      ]) {
+        expect(currentCards.at(-1)).not.toHaveProperty(prop);
+        expect(inactiveCards.at(-1)).not.toHaveProperty(prop);
+      }
     });
   });
 

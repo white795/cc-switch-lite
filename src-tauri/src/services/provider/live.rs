@@ -3,7 +3,6 @@
 //! Handles reading and writing live configuration files for Claude, Codex, and Gemini.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use serde_json::{json, Value};
 use toml_edit::{DocumentMut, Item, TableLike};
@@ -14,7 +13,6 @@ use crate::config::{delete_file, get_claude_settings_path, read_json_file, write
 use crate::database::Database;
 use crate::error::AppError;
 use crate::provider::Provider;
-use crate::proxy::providers::codex_oauth_auth::{CodexLiveAuthSwitchGuard, CodexOAuthManager};
 use crate::services::mcp::McpService;
 use crate::store::AppState;
 
@@ -23,52 +21,7 @@ use super::gemini_auth::{
 };
 use super::normalize_claude_models_in_value;
 
-/// ChatGPT Codex catalogs gpt-5.6 at a 372K context window with a ~353K
-/// effective budget (openai/codex#31860), far below the 1.05M API spec.
-/// Declare the catalog window for both knobs: Claude Code's built-in output
-/// reserve and compact buffer already keep the actual compact trigger
-/// (~278K-339K) below the effective budget, so anything lower only wastes
-/// usable context.
-const CODEX_OAUTH_CLAUDE_MAX_CONTEXT_TOKENS: &str = "372000";
-const CODEX_OAUTH_CLAUDE_AUTO_COMPACT_WINDOW: &str = "372000";
 const KIMI_FOR_CODING_CONTEXT_TOKENS: &str = "262144";
-
-/// Model env keys Claude Code may route requests through. The defaults above
-/// are calibrated against gpt-5.6's Codex catalog, so every configured model
-/// must belong to that family before they are injected — gpt-5.5's upstream
-/// catalog oscillates between 272K and 372K and must not inherit them.
-const CODEX_OAUTH_MODEL_ENV_KEYS: [&str; 6] = [
-    "ANTHROPIC_MODEL",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL",
-    "ANTHROPIC_DEFAULT_FABLE_MODEL",
-    "CLAUDE_CODE_SUBAGENT_MODEL",
-];
-
-fn provider_env_targets_gpt56(provider_env: Option<&serde_json::Map<String, Value>>) -> bool {
-    let Some(env) = provider_env else {
-        return false;
-    };
-    let mut saw_model = false;
-    for key in CODEX_OAUTH_MODEL_ENV_KEYS {
-        let Some(value) = env.get(key) else {
-            continue;
-        };
-        let Some(model) = value.as_str() else {
-            return false;
-        };
-        let model = model.trim();
-        if model.is_empty() {
-            continue;
-        }
-        saw_model = true;
-        if !model.to_ascii_lowercase().starts_with("gpt-5.6") {
-            return false;
-        }
-    }
-    saw_model
-}
 
 fn is_kimi_for_coding_provider(provider: &Provider) -> bool {
     provider
@@ -78,61 +31,6 @@ fn is_kimi_for_coding_provider(provider: &Provider) -> bool {
         .map(str::trim)
         .map(|url| url.trim_end_matches('/'))
         == Some("https://api.kimi.com/coding")
-}
-
-/// Claude Code assigns unknown non-Claude model ids a 200K context window.
-/// Codex OAuth deliberately exposes GPT ids through Claude Code, so enrich the
-/// effective live settings for both newly-created and already-saved providers.
-/// Explicit user values always win; the defaults are only injected when every
-/// configured model targets gpt-5.6.
-fn apply_codex_oauth_claude_context_defaults(settings: &mut Value, provider: &Provider) {
-    if !provider.is_codex_oauth() {
-        return;
-    }
-
-    // Read provider-owned values before mutably borrowing the effective
-    // settings. This also deliberately prevents a legacy common-config
-    // snippet from overriding model-specific context limits.
-    let provider_env = provider
-        .settings_config
-        .get("env")
-        .and_then(Value::as_object);
-    let Some(root) = settings.as_object_mut() else {
-        return;
-    };
-    let env = root.entry("env".to_string()).or_insert_with(|| json!({}));
-    let Some(env) = env.as_object_mut() else {
-        log::warn!(
-            "Cannot apply Codex OAuth Claude context defaults for '{}': env is not an object",
-            provider.id
-        );
-        return;
-    };
-
-    let inject_defaults = provider_env_targets_gpt56(provider_env);
-    for (key, default_value) in [
-        (
-            "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
-            CODEX_OAUTH_CLAUDE_MAX_CONTEXT_TOKENS,
-        ),
-        (
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-            CODEX_OAUTH_CLAUDE_AUTO_COMPACT_WINDOW,
-        ),
-    ] {
-        match provider_env.and_then(|provider_env| provider_env.get(key)) {
-            Some(value) => {
-                env.insert(key.to_string(), value.clone());
-            }
-            None if inject_defaults => {
-                env.insert(key.to_string(), Value::String(default_value.to_string()));
-            }
-            // 老模型不注入默认值，同时剥掉遗留共享片段可能带进来的值
-            None => {
-                env.remove(key);
-            }
-        }
-    }
 }
 
 /// Kimi For Coding serves a 256K window, but Claude Code caps unknown models at
@@ -699,7 +597,6 @@ pub(crate) fn build_effective_settings_with_common_config(
     }
 
     if matches!(app_type, AppType::Claude) {
-        apply_codex_oauth_claude_context_defaults(&mut effective_settings, provider);
         apply_kimi_for_coding_context_defaults(&mut effective_settings, provider);
     }
 
@@ -711,12 +608,11 @@ pub(crate) fn write_live_with_common_config_for_state(
     app_type: &AppType,
     provider: &Provider,
 ) -> Result<(), AppError> {
-    write_live_with_common_config_for_codex_oauth_manager(
-        state.db.as_ref(),
-        app_type,
-        provider,
-        &state.codex_oauth_manager,
-    )
+    let effective = build_effective_provider_for_live(state.db.as_ref(), app_type, provider)?;
+    if matches!(app_type, AppType::ClaudeDesktop) {
+        return crate::claude_desktop_config::apply_provider(state.db.as_ref(), &effective);
+    }
+    write_live_snapshot(app_type, &effective)
 }
 
 /// Validate the target provider's Codex live projection without writing:
@@ -729,12 +625,8 @@ pub(crate) fn preflight_codex_live_write_for_state(
     state: &AppState,
     provider: &Provider,
 ) -> Result<(), AppError> {
-    let effective = build_effective_provider_for_live_with_codex_oauth_manager(
-        state.db.as_ref(),
-        &AppType::Codex,
-        provider,
-        &state.codex_oauth_manager,
-    )?;
+    let effective =
+        build_effective_provider_for_live(state.db.as_ref(), &AppType::Codex, provider)?;
     let obj = effective
         .settings_config
         .as_object()
@@ -746,207 +638,21 @@ pub(crate) fn preflight_codex_live_write_for_state(
     crate::codex_config::preflight_codex_live_write(effective.category.as_deref(), auth, config_str)
 }
 
-pub(crate) fn write_live_with_common_config_for_codex_oauth_manager(
+pub(crate) fn build_effective_provider_for_live(
     db: &Database,
     app_type: &AppType,
     provider: &Provider,
-    codex_oauth_manager: &Arc<CodexOAuthManager>,
-) -> Result<(), AppError> {
-    let effective_provider = build_effective_provider_for_live_with_codex_oauth_manager(
-        db,
-        app_type,
-        provider,
-        codex_oauth_manager,
-    )?;
-
-    if matches!(app_type, AppType::ClaudeDesktop) {
-        crate::claude_desktop_config::apply_provider(db, &effective_provider)?;
-        log::info!(
-            "Claude Desktop 3P profile '{}' written for provider '{}'",
-            crate::claude_desktop_config::PROFILE_ID,
-            effective_provider.id
-        );
-        return Ok(());
-    }
-
-    write_live_snapshot(app_type, &effective_provider)
-}
-
-pub(crate) fn build_effective_provider_for_live_with_codex_oauth_manager(
-    db: &Database,
-    app_type: &AppType,
-    provider: &Provider,
-    codex_oauth_manager: &Arc<CodexOAuthManager>,
 ) -> Result<Provider, AppError> {
+    crate::provider_capabilities::ensure_direct_provider(app_type, provider)?;
     let mut effective_provider = provider.clone();
     effective_provider.settings_config =
         build_effective_settings_with_common_config(db, app_type, provider)?;
-    apply_codex_official_auth(app_type, &mut effective_provider, Some(codex_oauth_manager))?;
-    neutralize_codex_proxy_oauth_fallback(app_type, &mut effective_provider);
+    if matches!(app_type, AppType::Codex)
+        && crate::provider_capabilities::is_codex_official_provider(provider)
+    {
+        effective_provider.category = Some("official".to_string());
+    }
     Ok(effective_provider)
-}
-
-/// Proxy-managed OAuth cards (xai_oauth, github_copilot, …) are keyless by
-/// design — the local proxy injects the real token per request — yet their
-/// preset snapshots inherited the legacy `requires_openai_auth = true`,
-/// which the keyless write-layer safety gate rightly refuses. Neutralize
-/// the flag in the effective snapshot instead of exempting the gate: the
-/// written config is then genuinely safe (0.149 treats it as
-/// unauthenticated and never reads auth.json). `codex_oauth` stays out via
-/// the predicate — the official login IS its credential.
-fn neutralize_codex_proxy_oauth_fallback(app_type: &AppType, provider: &mut Provider) {
-    if !matches!(app_type, AppType::Codex) || !provider.uses_proxy_injected_oauth() {
-        return;
-    }
-    let Some(settings) = provider.settings_config.as_object_mut() else {
-        return;
-    };
-    let Some(config_text) = settings.get("config").and_then(Value::as_str) else {
-        return;
-    };
-    if let Some(updated) =
-        crate::codex_config::neutralize_codex_official_auth_fallback_for_proxy_oauth(config_text)
-    {
-        settings.insert("config".to_string(), Value::String(updated));
-    }
-}
-
-fn apply_codex_official_auth(
-    app_type: &AppType,
-    provider: &mut Provider,
-    codex_oauth_manager: Option<&Arc<CodexOAuthManager>>,
-) -> Result<(), AppError> {
-    if !matches!(app_type, AppType::Codex)
-        || !crate::proxy::providers::is_codex_official_provider(provider)
-    {
-        return Ok(());
-    }
-
-    // Early OAuth builds could bind the fixed card before its category was
-    // persisted. Normalize only the in-memory live snapshot; the DB row and ID
-    // remain untouched.
-    provider.category = Some("official".to_string());
-
-    let Some(account_id) = provider
-        .meta
-        .as_ref()
-        .and_then(|meta| meta.managed_account_id_for("codex_oauth"))
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
-    else {
-        // Preserve the historical unbound Official behavior: an empty stored
-        // auth follows Codex's current login, while a backfilled login snapshot
-        // is restored when switching back to this card.
-        return Ok(());
-    };
-
-    let Some(manager) = codex_oauth_manager else {
-        return Err(AppError::Message(
-            "Codex OAuth 托管账号不可用，请重启应用后重试".to_string(),
-        ));
-    };
-
-    let auth = get_codex_managed_oauth_live_auth_value(manager.clone(), account_id.clone())?;
-
-    let Some(settings_obj) = provider.settings_config.as_object_mut() else {
-        return Err(AppError::Config(
-            "Codex 供应商配置必须是 JSON 对象".to_string(),
-        ));
-    };
-
-    settings_obj.insert("auth".to_string(), auth);
-    Ok(())
-}
-
-/// 构建写入托管 Codex `auth.json` 的完整可刷新 auth（含 refresh_token + last_refresh）。
-///
-/// 步骤：
-/// 1. **读回**：若 Codex CLI 已自行刷新并轮换 refresh_token，先采纳盘上最新值，避免
-///    用陈腐 refresh_token 覆盖 CLI 的有效登录（反复切换场景）。
-/// 2. 取有效 token 束（必要时刷新 access_token）。
-/// 3. 按原生浏览器登录形状生成完整 auth。
-///
-/// 不再持有外层锁：manager 内部按账号加锁刷新，网络阻塞不会波及其他账号操作或
-/// token 读取。
-fn get_codex_managed_oauth_live_auth_value(
-    manager: Arc<CodexOAuthManager>,
-    account_id: String,
-) -> Result<Value, AppError> {
-    std::thread::spawn(move || {
-        tauri::async_runtime::block_on(async move {
-            manager
-                .ensure_account_exists(&account_id)
-                .await
-                .map_err(|error| error.to_string())?;
-            let bundle = manager
-                .get_valid_token_bundle_for_account(&account_id)
-                .await
-                .map_err(|err| {
-                    format!(
-                        "Codex OAuth 账号 {account_id} 认证失败，请重新登录 ChatGPT 账号: {err}"
-                    )
-                })?;
-            let id_token = bundle
-                .id_token
-                .as_deref()
-                .filter(|token| !token.trim().is_empty())
-                .ok_or_else(|| {
-                    format!(
-                        "Codex OAuth 账号 {account_id} 缺少 id_token，请在认证中心重新登录后再保存"
-                    )
-                })?;
-
-            Ok::<Value, String>(codex_managed_oauth_live_auth(
-                &bundle.chatgpt_account_id,
-                &bundle.access_token,
-                Some(id_token),
-                &bundle.refresh_token,
-                &bundle.last_refresh,
-            ))
-        })
-    })
-    .join()
-    .map_err(|_| AppError::Message("Codex OAuth token 获取线程异常退出".to_string()))?
-    .map_err(AppError::Message)
-}
-
-/// Before replacing an outgoing managed account's live auth, adopt any Codex
-/// CLI-rotated refresh generation and return the exact disk refresh token for
-/// a compare-before-write check.
-pub(crate) fn prepare_codex_managed_oauth_live_auth_switch_away(
-    manager: Arc<CodexOAuthManager>,
-    account_id: String,
-) -> Result<CodexLiveAuthSwitchGuard, AppError> {
-    std::thread::spawn(move || {
-        tauri::async_runtime::block_on(async move {
-            manager
-                .prepare_live_auth_for_account_switch_away(&account_id)
-                .await
-                .map_err(|error| error.to_string())
-        })
-    })
-    .join()
-    .map_err(|_| AppError::Message("Codex OAuth live 凭据采纳线程异常退出".to_string()))?
-    .map_err(AppError::Message)
-}
-
-pub(crate) fn codex_managed_oauth_live_auth(
-    chatgpt_account_id: &str,
-    access_token: &str,
-    id_token: Option<&str>,
-    refresh_token: &str,
-    last_refresh: &str,
-) -> Value {
-    // 与原生 Codex 浏览器登录的形状对齐：tokens 字段顺序 id_token、access_token、
-    // refresh_token、account_id，并带顶层 last_refresh。**必须**包含 refresh_token，
-    // 否则 Codex CLI 在 access_token 过期后无法自刷新（“裸跑 codex” 会静默失效）。
-    crate::codex_config::codex_managed_oauth_auth_value(
-        chatgpt_account_id,
-        access_token,
-        id_token,
-        refresh_token,
-        last_refresh,
-    )
 }
 
 pub(crate) fn strip_common_config_from_live_settings(
@@ -991,45 +697,6 @@ pub(crate) fn strip_common_config_from_live_settings(
     restore_live_settings_for_provider_backfill(app_type, provider, backfill_settings)
 }
 
-/// 与 `apply_codex_oauth_claude_context_defaults` 严格对称：注入产物只活在
-/// live，切走回填时必须剥掉，否则程序默认值会固化成供应商的"用户显式值"，
-/// 之后调整默认值或更换模型时旧值永远压住新默认。仅当"注入会发生且注入的
-/// 就是这个值、且存储配置本来没有显式值"时才剥；用户显式存储的值和手改
-/// live 成其他数字的值都保留。
-fn strip_injected_codex_oauth_context_defaults(settings: &mut Value, provider: &Provider) {
-    if !provider.is_codex_oauth() {
-        return;
-    }
-    let provider_env = provider
-        .settings_config
-        .get("env")
-        .and_then(Value::as_object);
-    if !provider_env_targets_gpt56(provider_env) {
-        return;
-    }
-    let Some(env) = settings.get_mut("env").and_then(Value::as_object_mut) else {
-        return;
-    };
-    for (key, default_value) in [
-        (
-            "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
-            CODEX_OAUTH_CLAUDE_MAX_CONTEXT_TOKENS,
-        ),
-        (
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-            CODEX_OAUTH_CLAUDE_AUTO_COMPACT_WINDOW,
-        ),
-    ] {
-        let stored_explicit = provider_env.is_some_and(|e| e.contains_key(key));
-        if stored_explicit {
-            continue;
-        }
-        if env.get(key).and_then(Value::as_str) == Some(default_value) {
-            env.remove(key);
-        }
-    }
-}
-
 fn strip_injected_kimi_for_coding_context_defaults(settings: &mut Value, provider: &Provider) {
     if !is_kimi_for_coding_provider(provider) {
         return;
@@ -1061,7 +728,6 @@ fn restore_live_settings_for_provider_backfill(
 ) -> Value {
     if matches!(app_type, AppType::Claude) {
         let mut settings = live_settings;
-        strip_injected_codex_oauth_context_defaults(&mut settings, provider);
         strip_injected_kimi_for_coding_context_defaults(&mut settings, provider);
         return settings;
     }
@@ -1110,7 +776,7 @@ fn restore_live_settings_for_provider_backfill(
     // 统一会话开关注入的共享 `custom` 路由只属于 live 配置；切换回填时
     // 必须剥掉，否则官方供应商的存储配置被污染，关闭开关后无法还原。
     if provider.category.as_deref() == Some("official")
-        || crate::proxy::providers::is_codex_official_provider(provider)
+        || crate::provider_capabilities::is_codex_official_provider(provider)
     {
         if let Err(err) =
             crate::codex_config::strip_codex_unified_session_bucket_from_settings(&mut settings)
@@ -1133,7 +799,7 @@ fn restore_live_settings_for_provider_backfill(
     // carries material (the manual `~/.codex/auth.json` edit path), and
     // official providers keep the Live login as their authoritative source.
     if provider.category.as_deref() != Some("official")
-        && !crate::proxy::providers::is_codex_official_provider(provider)
+        && !crate::provider_capabilities::is_codex_official_provider(provider)
     {
         let stored_auth = provider.settings_config.get("auth");
         let live_auth_has_material = settings
@@ -1337,7 +1003,8 @@ pub(crate) fn write_live_snapshot(app_type: &AppType, provider: &Provider) -> Re
             // freeform apply_patch custom tool via the generated catalog; chat/proxy
             // providers keep the default tool set. Uses the same Anthropic detection as
             // the proxy router (apiFormat meta/settings + TOML wire_api).
-            let profile = crate::proxy::providers::resolve_codex_catalog_tool_profile(provider);
+            let profile =
+                crate::provider_capabilities::resolve_codex_catalog_tool_profile(provider);
 
             crate::codex_config::write_codex_provider_live_with_catalog(
                 &provider.settings_config,
@@ -1346,13 +1013,6 @@ pub(crate) fn write_live_snapshot(app_type: &AppType, provider: &Provider) -> Re
                 config_str,
                 profile,
             )?;
-            if let Some(account_id) = provider
-                .meta
-                .as_ref()
-                .and_then(|meta| meta.managed_account_id_for("codex_oauth"))
-            {
-                crate::codex_config::record_codex_managed_oauth_live_auth(auth, &account_id)?;
-            }
         }
         AppType::Gemini => {
             // Delegate to write_gemini_live which handles env file writing correctly
@@ -1537,142 +1197,15 @@ pub(crate) fn sync_current_provider_for_app_to_live(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LiveSyncOutcome {
-    WroteLive,
-    BackupOnly,
-}
-
-/// Return whether proxy takeover currently owns this app's live file.
-///
-/// A backup row by itself is not evidence: stale rows survive crashes and failed
-/// restores. Likewise, an enabled flag left behind by an interrupted teardown
-/// must not suppress a real live write unless there is corroborating evidence.
-fn proxy_owns_live_config(
-    state: &AppState,
-    app_type: &AppType,
-    has_live_backup: bool,
-    live_taken_over: bool,
-) -> bool {
-    if live_taken_over {
-        return true;
-    }
-
-    let takeover_enabled =
-        match futures::executor::block_on(state.db.get_proxy_config_for_app(app_type.as_str())) {
-            Ok(config) => config.enabled,
-            Err(err) => {
-                log::warn!(
-                    "读取 {} 代理接管标志失败，按未接管处理并继续写入 live 配置；\
-                     若该应用此刻确实处于接管状态，本次写入会覆盖接管的 live: {err}",
-                    app_type.as_str()
-                );
-                false
-            }
-        };
-
-    // The enabled flag is only trusted when the proxy is actually running and
-    // the app still has a backup. This avoids treating an interrupted teardown
-    // (enabled=true, ordinary live file, no backup) as proxy ownership. The
-    // per-app lock covers the short activation window before the flag/placeholder
-    // is committed and avoids using a global proxy-running bit for another app.
-    if takeover_enabled
-        && has_live_backup
-        && futures::executor::block_on(state.proxy_service.is_running())
-    {
-        return true;
-    }
-
-    has_live_backup
-        && futures::executor::block_on(
-            state
-                .proxy_service
-                .is_switch_in_progress_for_app(app_type.as_str()),
-        )
-}
-
-/// Sync a provider to live while respecting proxy takeover ownership.
-pub(crate) fn sync_live_for_provider_respecting_takeover(
+pub(crate) fn sync_live_for_provider(
     state: &AppState,
     app_type: &AppType,
     provider: &Provider,
-) -> Result<LiveSyncOutcome, AppError> {
-    let has_live_backup =
-        match futures::executor::block_on(state.db.get_live_backup(app_type.as_str())) {
-            Ok(backup) => backup.is_some(),
-            Err(err) => {
-                log::warn!(
-                    "读取 {} Live 备份失败，按无备份处理并继续写入 live 配置: {err}",
-                    app_type.as_str()
-                );
-                false
-            }
-        };
-    let live_taken_over = state
-        .proxy_service
-        .detect_takeover_in_live_config_for_app(app_type);
-
-    if !proxy_owns_live_config(state, app_type, has_live_backup, live_taken_over) {
-        // A stale backup must follow the provider too, otherwise a later restore
-        // can resurrect the old URL and undo the live write we are making now.
-        if has_live_backup {
-            if let Err(err) = futures::executor::block_on(
-                state
-                    .proxy_service
-                    .update_live_backup_from_provider(app_type.as_str(), provider),
-            ) {
-                log::warn!(
-                    "刷新 {} 残留 Live 备份失败（不影响本次 live 写入）: {err}",
-                    app_type.as_str()
-                );
-            }
-        }
-        write_live_with_common_config_for_state(state, app_type, provider)?;
-        return Ok(LiveSyncOutcome::WroteLive);
-    }
-
-    // Takeover owns live: update the restore source, and refresh proxy-safe
-    // projections while the proxy is running.
-    futures::executor::block_on(
-        state
-            .proxy_service
-            .update_live_backup_from_provider(app_type.as_str(), provider),
-    )
-    .map_err(|e| AppError::Message(format!("更新 Live 备份失败: {e}")))?;
-
-    if !futures::executor::block_on(state.proxy_service.is_running()) {
-        return Ok(LiveSyncOutcome::BackupOnly);
-    }
-
-    match app_type {
-        AppType::Claude => futures::executor::block_on(
-            state
-                .proxy_service
-                .sync_claude_live_from_provider_while_proxy_active(provider),
-        )
-        .map_err(|e| AppError::Message(format!("同步 Claude Live 配置失败: {e}")))?,
-        AppType::Codex if live_taken_over => futures::executor::block_on(
-            state
-                .proxy_service
-                .sync_codex_live_from_provider_while_proxy_active(provider),
-        )
-        .map_err(|e| AppError::Message(format!("同步 Codex Live 配置失败: {e}")))?,
-        AppType::GrokBuild if live_taken_over => futures::executor::block_on(
-            state
-                .proxy_service
-                .sync_grok_live_from_provider_while_proxy_active(provider),
-        )
-        .map_err(|e| AppError::Message(format!("同步 Grok Build Live 配置失败: {e}")))?,
-        _ => {}
-    }
-
-    Ok(LiveSyncOutcome::BackupOnly)
+) -> Result<(), AppError> {
+    write_live_with_common_config_for_state(state, app_type, provider)
 }
 
-fn sync_current_provider_for_app_respecting_takeover(
-    state: &AppState,
-    app_type: &AppType,
-) -> Result<(), AppError> {
+fn sync_current_provider_for_app(state: &AppState, app_type: &AppType) -> Result<(), AppError> {
     let current_id = match crate::settings::get_effective_current_provider(&state.db, app_type)? {
         Some(id) => id,
         None => return Ok(()),
@@ -1683,7 +1216,7 @@ fn sync_current_provider_for_app_respecting_takeover(
         return Ok(());
     };
 
-    sync_live_for_provider_respecting_takeover(state, app_type, provider).map(|_| ())
+    sync_live_for_provider(state, app_type, provider).map(|_| ())
 }
 
 /// Sync current provider to live configuration
@@ -1708,7 +1241,7 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
             // Switch mode: sync only current provider. During proxy takeover,
             // update the restore backup instead of rewriting the taken-over
             // live file.
-            sync_current_provider_for_app_respecting_takeover(state, &app_type)
+            sync_current_provider_for_app(state, &app_type)
         };
 
         if let Err(error) = result {
@@ -1743,7 +1276,7 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
 
 /// Read current live settings for an app type
 pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
-    match app_type {
+    let settings = match app_type {
         AppType::Codex => {
             let mut result = crate::codex_config::read_codex_live_settings()?;
             // `modelCatalog` is a cc-switch private field that lives only in
@@ -1857,7 +1390,9 @@ pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
         AppType::Pi => Err(AppError::InvalidInput(
             "Pi providers are read from Pi's native models file".to_string(),
         )),
-    }
+    }?;
+    crate::provider_capabilities::ensure_no_legacy_takeover(&app_type, &settings)?;
+    Ok(settings)
 }
 
 /// Import default configuration from live files
@@ -1877,22 +1412,6 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
     // - 用户手动点 ProviderEmptyState 的导入按钮时，与官方 seed 共存而不被阻塞
     if state.db.has_non_official_seed_provider(app_type.as_str())? {
         return Ok(false);
-    }
-
-    // 拒绝把"被代理接管的 Live"导入为供应商：接管期间 Live 里只有
-    // PROXY_MANAGED 占位符和本地代理地址，不是用户的真实配置。一旦导入，
-    // 它会成为 current provider（SSOT），后续"无备份恢复"路径会把占位符
-    // 当真实配置写回 Live，永久卡在已失效的本地代理上。
-    // 典型触发场景：代理接管开启时切换 app_config_dir 并重启，新数据库首启导入。
-    if state
-        .proxy_service
-        .detect_takeover_in_live_config_for_app(&app_type)
-    {
-        return Err(AppError::localized(
-            "provider.import.live_taken_over",
-            "Live 配置当前处于代理接管状态（包含占位符），不能导入为供应商。请先关闭代理接管或恢复 Live 配置后重试。",
-            "The live config is currently taken over by the proxy (contains placeholders) and cannot be imported as a provider. Disable proxy takeover or restore the live config first.",
-        ));
     }
 
     let settings_config = match app_type {
@@ -1970,6 +1489,8 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
             unreachable!("additive mode apps are handled by early return")
         }
     };
+
+    crate::provider_capabilities::ensure_no_legacy_takeover(&app_type, &settings_config)?;
 
     let mut provider = Provider::with_id(
         "default".to_string(),
@@ -2420,70 +1941,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn proxy_oauth_codex_snapshot_neutralizes_official_auth_fallback() {
-        let poisoned_config = "model_provider = \"custom\"\n\n[model_providers.custom]\nname = \"xai\"\nbase_url = \"https://api.x.ai/v1\"\nwire_api = \"responses\"\nrequires_openai_auth = true\n";
-        let settings = json!({
-            "auth": { "OPENAI_API_KEY": "" },
-            "config": poisoned_config,
-        });
-
-        // The raw managed-OAuth snapshot is exactly what the keyless safety
-        // gate refuses — the switch regression this neutralization fixes.
-        assert!(crate::codex_config::preflight_codex_live_write(
-            None,
-            &settings["auth"],
-            Some(poisoned_config)
-        )
-        .is_err());
-
-        let mut provider = Provider::with_id(
-            "grok-oauth".to_string(),
-            "xAI (Grok) OAuth".to_string(),
-            settings.clone(),
-            None,
-        );
-        provider.meta = Some(ProviderMeta {
-            provider_type: Some("xai_oauth".to_string()),
-            ..Default::default()
-        });
-        neutralize_codex_proxy_oauth_fallback(&AppType::Codex, &mut provider);
-        let config = provider.settings_config["config"].as_str().expect("config");
-        assert!(config.contains("requires_openai_auth = false"));
-        assert!(crate::codex_config::preflight_codex_live_write(
-            None,
-            &provider.settings_config["auth"],
-            Some(config)
-        )
-        .is_ok());
-
-        // codex_oauth keeps its fallback shape — the official login IS its
-        // credential — and non-Codex app types are untouched entirely.
-        let mut official = Provider::with_id(
-            "chatgpt".to_string(),
-            "ChatGPT".to_string(),
-            settings.clone(),
-            None,
-        );
-        official.meta = Some(ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
-            ..Default::default()
-        });
-        neutralize_codex_proxy_oauth_fallback(&AppType::Codex, &mut official);
-        assert!(official.settings_config["config"]
-            .as_str()
-            .expect("config")
-            .contains("requires_openai_auth = true"));
-
-        let mut claude_card = provider.clone();
-        claude_card.settings_config = settings;
-        neutralize_codex_proxy_oauth_fallback(&AppType::Claude, &mut claude_card);
-        assert!(claude_card.settings_config["config"]
-            .as_str()
-            .expect("config")
-            .contains("requires_openai_auth = true"));
-    }
-
-    #[test]
     fn kimi_for_coding_effective_settings_backfill_256k_context() {
         let db = Database::memory().expect("create memory db");
         let provider = Provider::with_id(
@@ -2905,143 +2362,7 @@ base_url = "https://a.example/v1"
     }
 
     #[test]
-    fn codex_managed_oauth_live_auth_matches_codex_cli_shape() {
-        assert_eq!(
-            codex_managed_oauth_live_auth(
-                "acct-managed",
-                "access-token",
-                Some("id-token"),
-                "refresh-token",
-                "2026-01-02T03:04:05.000000000Z",
-            ),
-            json!({
-                "auth_mode": "chatgpt",
-                "OPENAI_API_KEY": null,
-                "tokens": {
-                    "id_token": "id-token",
-                    "access_token": "access-token",
-                    "refresh_token": "refresh-token",
-                    "account_id": "acct-managed"
-                },
-                "last_refresh": "2026-01-02T03:04:05.000000000Z"
-            }),
-            "managed live auth must carry refresh_token + last_refresh so the Codex CLI can self-refresh"
-        );
-    }
-
-    #[test]
-    fn codex_managed_oauth_live_auth_without_id_token_omits_it() {
-        assert_eq!(
-            codex_managed_oauth_live_auth(
-                "acct-managed",
-                "access-token",
-                None,
-                "refresh-token",
-                "2026-01-02T03:04:05.000000000Z",
-            ),
-            json!({
-                "auth_mode": "chatgpt",
-                "OPENAI_API_KEY": null,
-                "tokens": {
-                    "access_token": "access-token",
-                    "refresh_token": "refresh-token",
-                    "account_id": "acct-managed"
-                },
-                "last_refresh": "2026-01-02T03:04:05.000000000Z"
-            }),
-            "without a stored id_token the field is omitted rather than written as null"
-        );
-    }
-
-    #[test]
-    fn category_less_managed_codex_binding_with_null_config_uses_selected_account_token() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let manager = Arc::new(CodexOAuthManager::new(temp.path().to_path_buf()));
-        let id_token = crate::codex_config::test_codex_id_token("managed-user");
-        tauri::async_runtime::block_on(async {
-            manager
-                .add_test_account_with_workspace_and_access_token(
-                    "local-managed",
-                    "workspace-shared",
-                    "managed-token",
-                    Some(&id_token),
-                )
-                .await
-                .expect("seed managed account");
-        });
-
-        let mut provider = Provider::with_id(
-            "managed-official".to_string(),
-            "OpenAI Official".to_string(),
-            json!({
-                "auth": {
-                    "OPENAI_API_KEY": "stale-key"
-                },
-                "config": null
-            }),
-            None,
-        );
-        provider.meta = Some(ProviderMeta {
-            auth_binding: Some(AuthBinding {
-                source: AuthBindingSource::ManagedAccount,
-                auth_provider: Some("codex_oauth".to_string()),
-                account_id: Some("local-managed".to_string()),
-            }),
-            ..Default::default()
-        });
-
-        apply_codex_official_auth(&AppType::Codex, &mut provider, Some(&manager))
-            .expect("apply managed OAuth auth");
-
-        assert_eq!(provider.category.as_deref(), Some("official"));
-
-        // last_refresh 是写入时刻的时间戳（非确定），因此逐字段断言而非整体等值。
-        let auth = provider.settings_config.get("auth").expect("auth written");
-        assert_eq!(
-            auth.get("auth_mode").and_then(|v| v.as_str()),
-            Some("chatgpt")
-        );
-        assert!(auth.get("OPENAI_API_KEY").is_some_and(|v| v.is_null()));
-        let tokens = auth
-            .get("tokens")
-            .and_then(|v| v.as_object())
-            .expect("tokens object");
-        assert_eq!(
-            tokens.get("account_id").and_then(|v| v.as_str()),
-            Some("workspace-shared")
-        );
-        assert_eq!(
-            tokens.get("access_token").and_then(|v| v.as_str()),
-            Some("managed-token")
-        );
-        assert_eq!(
-            tokens.get("id_token").and_then(|v| v.as_str()),
-            Some(id_token.as_str())
-        );
-        assert_eq!(
-            tokens.get("refresh_token").and_then(|v| v.as_str()),
-            Some("test-refresh-token"),
-            "managed live auth must carry the account's refresh_token so the Codex CLI can self-refresh"
-        );
-        assert!(
-            auth.get("last_refresh")
-                .and_then(|v| v.as_str())
-                .is_some_and(|s| s.ends_with('Z')),
-            "managed live auth must include an RFC3339 last_refresh timestamp"
-        );
-    }
-
-    #[test]
     fn codex_follow_login_without_binding_keeps_stored_auth() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let manager = Arc::new(CodexOAuthManager::new(temp.path().to_path_buf()));
-        tauri::async_runtime::block_on(async {
-            manager
-                .add_test_account_with_access_token("acct-managed", "managed-token", None)
-                .await
-                .expect("seed managed account");
-        });
-
         let original_auth = json!({
             "auth_mode": "chatgpt",
             "OPENAI_API_KEY": null,
@@ -3061,8 +2382,9 @@ base_url = "https://a.example/v1"
         );
         provider.category = Some("official".to_string());
 
-        apply_codex_official_auth(&AppType::Codex, &mut provider, Some(&manager))
-            .expect("apply follow-login auth policy");
+        let db = Database::memory().expect("in-memory database");
+        let provider = build_effective_provider_for_live(&db, &AppType::Codex, &provider)
+            .expect("prepare native login provider");
 
         assert_eq!(
             provider.settings_config.get("auth"),
@@ -3141,7 +2463,7 @@ base_url = "https://a.example/v1"
             }),
             None,
         );
-        assert!(crate::proxy::providers::is_codex_official_provider(
+        assert!(crate::provider_capabilities::is_codex_official_provider(
             &provider
         ));
 
@@ -3174,7 +2496,7 @@ base_url = "https://a.example/v1"
             }),
             None,
         );
-        assert!(!crate::proxy::providers::is_codex_official_provider(
+        assert!(!crate::provider_capabilities::is_codex_official_provider(
             &provider
         ));
         let backfilled = restore_live_settings_for_provider_backfill(

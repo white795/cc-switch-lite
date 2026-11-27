@@ -2,10 +2,7 @@ import { useRef } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { subscriptionApi } from "@/lib/api/subscription";
 import type { AppId } from "@/lib/api/types";
-import type { ProviderMeta } from "@/types";
 import type { SubscriptionQuota } from "@/types/subscription";
-import { resolveManagedAccountId } from "@/lib/authBinding";
-import { PROVIDER_TYPES } from "@/config/constants";
 import { resolveDisplayUsage, type LastGoodSnapshot } from "./queries";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
@@ -105,13 +102,6 @@ export function useSubscriptionQuota(
   return useQuotaKeepLastGood(query, appId);
 }
 
-export interface UseCodexOauthQuotaOptions {
-  enabled?: boolean;
-  /** 是否启用自动轮询与窗口 focus 重取 */
-  autoQuery?: boolean;
-  autoQueryIntervalMinutes?: number;
-}
-
 /**
  * Codex OAuth 订阅额度查询 hook（按账号 ID）
  *
@@ -120,35 +110,6 @@ export interface UseCodexOauthQuotaOptions {
  * 供应商卡片与账号列表会自动去重共享同一份请求缓存。
  * accountId 为 null 时使用 "default" 占位，让后端 fallback 到默认账号。
  */
-export function useCodexOauthQuotaByAccountId(
-  accountId: string | null,
-  options: UseCodexOauthQuotaOptions = {},
-) {
-  const {
-    enabled = true,
-    autoQuery = false,
-    autoQueryIntervalMinutes = 5,
-  } = options;
-  const refetchInterval =
-    autoQuery && autoQueryIntervalMinutes > 0
-      ? Math.max(autoQueryIntervalMinutes, 1) * 60 * 1000
-      : false;
-  const query = useQuery({
-    queryKey: ["codex_oauth", "quota", accountId ?? "default"],
-    queryFn: () => subscriptionApi.getCodexOauthQuota(accountId),
-    enabled,
-    refetchInterval,
-    refetchIntervalInBackground: Boolean(refetchInterval),
-    refetchOnWindowFocus: Boolean(refetchInterval),
-    staleTime:
-      autoQueryIntervalMinutes > 0
-        ? Math.max(autoQueryIntervalMinutes, 1) * 60 * 1000
-        : REFETCH_INTERVAL,
-    retry: 1,
-  });
-
-  return useQuotaKeepLastGood(query, accountId ?? "default");
-}
 
 /**
  * Codex OAuth (ChatGPT Plus/Pro 反代) 订阅额度查询 hook
@@ -157,13 +118,6 @@ export function useCodexOauthQuotaByAccountId(
  * 而不是 Codex CLI 的 ~/.codex/auth.json。账号 ID 从供应商 meta 的
  * authBinding 中解析，再委托给 `useCodexOauthQuotaByAccountId`。
  */
-export function useCodexOauthQuota(
-  meta: ProviderMeta | undefined,
-  options: UseCodexOauthQuotaOptions = {},
-) {
-  const accountId = resolveManagedAccountId(meta, PROVIDER_TYPES.CODEX_OAUTH);
-  return useCodexOauthQuotaByAccountId(accountId, options);
-}
 
 /**
  * xAI OAuth (SuperGrok 反代) 订阅额度查询 hook
@@ -172,22 +126,3 @@ export function useCodexOauthQuota(
  * 而不是 Grok CLI 的 ~/.grok/auth.json；后端复用同一个 grok.com 账单端点，
  * 因此与 Grok Build 分区的官方订阅显示同一份额度。
  */
-export function useXaiOauthQuota(
-  meta: ProviderMeta | undefined,
-  options: UseCodexOauthQuotaOptions = {},
-) {
-  const { enabled = true, autoQuery = false } = options;
-  const accountId = resolveManagedAccountId(meta, PROVIDER_TYPES.XAI_OAUTH);
-  const query = useQuery({
-    queryKey: ["xai_oauth", "quota", accountId ?? "default"],
-    queryFn: () => subscriptionApi.getXaiOauthQuota(accountId),
-    enabled,
-    refetchInterval: autoQuery ? REFETCH_INTERVAL : false,
-    refetchIntervalInBackground: autoQuery,
-    refetchOnWindowFocus: autoQuery,
-    staleTime: REFETCH_INTERVAL,
-    retry: 1,
-  });
-
-  return useQuotaKeepLastGood(query, accountId ?? "default");
-}

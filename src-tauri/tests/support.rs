@@ -23,6 +23,8 @@ pub fn ensure_test_home() -> &'static Path {
         // 涉及 Claude Desktop 供应商切换的测试会写进开发者真实的桌面版配置。
         #[cfg(windows)]
         std::env::set_var("LOCALAPPDATA", base.join("AppData").join("Local"));
+        // HERMES_HOME 优先于 HOME/LOCALAPPDATA，跨应用 MCP 同步也必须留在测试目录。
+        std::env::set_var("HERMES_HOME", base.join(".hermes"));
         base
     })
     .as_path()
@@ -39,6 +41,7 @@ pub fn reset_test_fs() {
         ".grok",
         ".config",
         ".openclaw",
+        ".hermes",
         "profiles",
     ] {
         let path = home.join(sub);

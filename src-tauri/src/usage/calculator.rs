@@ -2,7 +2,7 @@
 //!
 //! 使用高精度 Decimal 类型避免浮点数精度问题
 
-use super::parser::TokenUsage;
+use super::TokenUsage;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -112,14 +112,6 @@ impl CostCalculator {
         }
     }
 
-    pub fn try_calculate_for_app(
-        app_type: &str,
-        usage: &TokenUsage,
-        pricing: Option<&ModelPricing>,
-        cost_multiplier: Decimal,
-    ) -> Option<CostBreakdown> {
-        pricing.map(|p| Self::calculate_for_app(app_type, usage, p, cost_multiplier))
-    }
 }
 
 impl ModelPricing {
@@ -144,6 +136,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn session_apps_keep_their_input_and_cache_cost_semantics() {
+        let pricing = ModelPricing::from_strings("1", "10", "0.1", "1.25").unwrap();
+
+        for (app, input_tokens) in [
+            ("claude", 1000),
+            ("codex", 1400),
+            ("agy", 1000),
+            ("pi", 1000),
+        ] {
+            let usage = TokenUsage {
+                input_tokens,
+                output_tokens: 100,
+                cache_read_tokens: 300,
+                cache_creation_tokens: 100,
+                ..Default::default()
+            };
+            let cost = CostCalculator::calculate_for_app(app, &usage, &pricing, Decimal::ONE);
+
+            assert_eq!(
+                cost.input_cost,
+                Decimal::from_str("0.001").unwrap(),
+                "{app}"
+            );
+            assert_eq!(
+                cost.output_cost,
+                Decimal::from_str("0.001").unwrap(),
+                "{app}"
+            );
+            assert_eq!(
+                cost.cache_read_cost,
+                Decimal::from_str("0.00003").unwrap(),
+                "{app}"
+            );
+            assert_eq!(
+                cost.cache_creation_cost,
+                Decimal::from_str("0.000125").unwrap(),
+                "{app}"
+            );
+            assert_eq!(
+                cost.total_cost,
+                Decimal::from_str("0.002155").unwrap(),
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
     fn test_cost_calculation() {
         let usage = TokenUsage {
             input_tokens: 1000,
@@ -151,7 +190,6 @@ mod tests {
             cache_read_tokens: 200,
             cache_creation_tokens: 100,
             model: None,
-            message_id: None,
         };
 
         let pricing = ModelPricing::from_strings("3.0", "15.0", "0.3", "3.75").unwrap();
@@ -183,7 +221,6 @@ mod tests {
             cache_read_tokens: 200,
             cache_creation_tokens: 100,
             model: None,
-            message_id: None,
         };
 
         let pricing = ModelPricing::from_strings("3.0", "15.0", "0.3", "3.75").unwrap();
@@ -210,7 +247,6 @@ mod tests {
             cache_read_tokens: 600,
             cache_creation_tokens: 0,
             model: None,
-            message_id: None,
         };
         let pricing = ModelPricing::from_strings("10", "0", "1", "0").unwrap();
 
@@ -229,7 +265,6 @@ mod tests {
             cache_read_tokens: 0,
             cache_creation_tokens: 0,
             model: None,
-            message_id: None,
         };
 
         let pricing = ModelPricing::from_strings("3.0", "15.0", "0", "0").unwrap();
@@ -251,7 +286,6 @@ mod tests {
             cache_read_tokens: 1,
             cache_creation_tokens: 1,
             model: None,
-            message_id: None,
         };
 
         let pricing = ModelPricing::from_strings("0.075", "0.3", "0.01875", "0.075").unwrap();

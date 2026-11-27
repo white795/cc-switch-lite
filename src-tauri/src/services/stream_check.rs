@@ -24,7 +24,6 @@ use std::time::Instant;
 use crate::app_config::AppType;
 use crate::error::AppError;
 use crate::provider::Provider;
-use crate::proxy::providers::{get_adapter, ClaudeAdapter, ProviderAdapter};
 
 /// 健康状态枚举
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -143,7 +142,7 @@ impl StreamCheckService {
             None => Self::resolve_base_url(app_type, provider)?,
         };
 
-        let client = crate::proxy::http_client::get();
+        let client = crate::http_client::get();
         let timeout = std::time::Duration::from_secs(config.timeout_secs);
         let ua = Self::custom_user_agent(provider);
 
@@ -174,7 +173,7 @@ impl StreamCheckService {
 
         match app_type {
             // 累加模式应用的 settings_config 结构与 Claude/Codex/Gemini 不同，
-            // 不走 adapter，直接按各自约定提取 base_url。
+            // 直接按各自约定提取 base_url。
             AppType::OpenCode => {
                 let npm = Self::extract_opencode_npm(provider);
                 Self::resolve_opencode_base_url(provider, npm.as_deref())
@@ -182,18 +181,124 @@ impl StreamCheckService {
             AppType::OpenClaw => Self::extract_openclaw_base_url(provider),
             AppType::Hermes => Self::extract_hermes_base_url(provider),
             AppType::Pi => crate::pi_config::provider_base_url(&provider.settings_config),
-            AppType::ClaudeDesktop => ClaudeAdapter::new()
-                .extract_base_url(provider)
-                .map_err(|e| AppError::Message(format!("Failed to extract base_url: {e}"))),
-            _ => get_adapter(app_type)
-                .ok_or_else(|| {
-                    AppError::InvalidInput(format!(
-                        "{} does not support proxy adapters",
-                        app_type.as_str()
-                    ))
-                })?
-                .extract_base_url(provider)
-                .map_err(|e| AppError::Message(format!("Failed to extract base_url: {e}"))),
+            AppType::Claude | AppType::ClaudeDesktop => {
+                // 1. 从 env 中获取
+                if let Some(env) = provider.settings_config.get("env") {
+                    if let Some(url) = env.get("ANTHROPIC_BASE_URL").and_then(|v| v.as_str()) {
+                        return Ok(url.trim_end_matches('/').to_string());
+                    }
+                }
+
+                // 2. 尝试直接获取
+                if let Some(url) = provider
+                    .settings_config
+                    .get("base_url")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                if let Some(url) = provider
+                    .settings_config
+                    .get("baseURL")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                if let Some(url) = provider
+                    .settings_config
+                    .get("apiEndpoint")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                Err(AppError::Config(
+                    "Claude Provider 缺少 base_url 配置".to_string(),
+                ))
+            }
+            AppType::Gemini => {
+                // 从 env 中获取
+                if let Some(env) = provider.settings_config.get("env") {
+                    if let Some(url) = env.get("GOOGLE_GEMINI_BASE_URL").and_then(|v| v.as_str()) {
+                        return Ok(url.trim_end_matches('/').to_string());
+                    }
+                }
+
+                // 尝试直接获取
+                if let Some(url) = provider
+                    .settings_config
+                    .get("base_url")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                if let Some(url) = provider
+                    .settings_config
+                    .get("baseURL")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                Err(AppError::Config(
+                    "Gemini Provider 缺少 base_url 配置".to_string(),
+                ))
+            }
+            AppType::Codex | AppType::GrokBuild => {
+                // 1. 尝试直接获取 base_url 字段
+                if let Some(url) = provider
+                    .settings_config
+                    .get("base_url")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                // 2. 尝试 baseURL
+                if let Some(url) = provider
+                    .settings_config
+                    .get("baseURL")
+                    .and_then(|v| v.as_str())
+                {
+                    return Ok(url.trim_end_matches('/').to_string());
+                }
+
+                // 3. 尝试从 config 对象中获取
+                if let Some(config) = provider.settings_config.get("config") {
+                    if let Some(url) = config.get("base_url").and_then(|v| v.as_str()) {
+                        return Ok(url.trim_end_matches('/').to_string());
+                    }
+
+                    // 尝试解析 TOML 字符串格式
+                    if let Some(config_str) = config.as_str() {
+                        if let Some(url) = crate::grok_config::extract_base_url(config_str) {
+                            return Ok(url.trim_end_matches('/').to_string());
+                        }
+                        if let Some(start) = config_str.find("base_url = \"") {
+                            let rest = &config_str[start + 12..];
+                            if let Some(end) = rest.find('"') {
+                                return Ok(rest[..end].trim_end_matches('/').to_string());
+                            }
+                        }
+                        if let Some(start) = config_str.find("base_url = '") {
+                            let rest = &config_str[start + 12..];
+                            if let Some(end) = rest.find('\'') {
+                                return Ok(rest[..end].trim_end_matches('/').to_string());
+                            }
+                        }
+                    }
+                }
+
+                Err(AppError::Config(
+                    "Codex Provider 缺少 base_url 配置".to_string(),
+                ))
+            }
+            AppType::Mcode => Err(AppError::InvalidInput(
+                "Mcode does not expose a reachability-check target".to_string(),
+            )),
         }
     }
 

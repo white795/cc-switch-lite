@@ -34,12 +34,6 @@ import { useStreamCheck } from "@/hooks/useStreamCheck";
 import { ProviderCard } from "@/components/providers/ProviderCard";
 import { ProviderEmptyState } from "@/components/providers/ProviderEmptyState";
 import {
-  useAutoFailoverEnabled,
-  useFailoverQueue,
-  useAddToFailoverQueue,
-  useRemoveFromFailoverQueue,
-} from "@/lib/query/failover";
-import {
   useCurrentOmoProviderId,
   useCurrentOmoSlimProviderId,
 } from "@/lib/query/omo";
@@ -48,7 +42,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { isTextEditableTarget } from "@/utils/domUtils";
 import { usePiCurrentState } from "@/lib/query/pi";
-import { isProxyAppId } from "@/config/appConfig";
 
 interface ProviderListProps {
   providers: Record<string, Provider>;
@@ -66,9 +59,9 @@ interface ProviderListProps {
   onOpenTerminal?: (provider: Provider) => void;
   onCreate?: () => void;
   isLoading?: boolean;
-  isProxyRunning?: boolean; // 代理服务运行状态
-  isProxyTakeover?: boolean; // 代理接管模式（Live配置已被接管）
-  activeProviderId?: string; // 代理当前实际使用的供应商 ID（用于故障转移模式下标注绿色边框）
+  // 代理服务运行状态
+  // 代理接管模式（Live配置已被接管）
+  // 代理当前实际使用的供应商 ID（用于故障转移模式下标注绿色边框）
   onSetAsDefault?: (provider: Provider, modelId?: string) => void; // OpenClaw: set as default model
 }
 
@@ -88,9 +81,7 @@ export function ProviderList({
   onOpenTerminal,
   onCreate,
   isLoading = false,
-  isProxyRunning = false,
-  isProxyTakeover = false,
-  activeProviderId,
+
   onSetAsDefault,
 }: ProviderListProps) {
   const { t } = useTranslation();
@@ -150,55 +141,9 @@ export function ProviderList({
     [appId, openclawDefaultModel],
   );
 
-  // Only apps with an explicit local-routing capability participate in
-  // failover. Additive apps such as Pi never query or render this state.
-  const supportsFailover = isProxyAppId(appId);
-  const { data: isAutoFailoverEnabled } = useAutoFailoverEnabled(
-    appId,
-    supportsFailover,
-  );
-  const { data: failoverQueue } = useFailoverQueue(appId, supportsFailover);
-  const addToQueue = useAddToFailoverQueue();
-  const removeFromQueue = useRemoveFromFailoverQueue();
-
-  const isFailoverModeActive =
-    supportsFailover &&
-    isProxyTakeover === true &&
-    isAutoFailoverEnabled === true;
-
   const isOpenCode = appId === "opencode";
   const { data: currentOmoId } = useCurrentOmoProviderId(isOpenCode);
   const { data: currentOmoSlimId } = useCurrentOmoSlimProviderId(isOpenCode);
-
-  const getFailoverPriority = useCallback(
-    (providerId: string): number | undefined => {
-      if (!isFailoverModeActive || !failoverQueue) return undefined;
-      const index = failoverQueue.findIndex(
-        (item) => item.providerId === providerId,
-      );
-      return index >= 0 ? index + 1 : undefined;
-    },
-    [isFailoverModeActive, failoverQueue],
-  );
-
-  const isInFailoverQueue = useCallback(
-    (providerId: string): boolean => {
-      if (!isFailoverModeActive || !failoverQueue) return false;
-      return failoverQueue.some((item) => item.providerId === providerId);
-    },
-    [isFailoverModeActive, failoverQueue],
-  );
-
-  const handleToggleFailover = useCallback(
-    (providerId: string, enabled: boolean) => {
-      if (enabled) {
-        addToQueue.mutate({ appType: appId, providerId });
-      } else {
-        removeFromQueue.mutate({ appType: appId, providerId });
-      }
-    },
-    [appId, addToQueue, removeFromQueue],
-  );
 
   const [searchTerm, setSearchTerm] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -340,25 +285,6 @@ export function ProviderList({
         }),
       );
     }
-    if (claudeDesktopStatus.missingRouteMappings) {
-      messages.push(
-        t("claudeDesktop.statusMissingRouteMappings", {
-          defaultValue:
-            "当前供应商启用了模型映射，但没有有效路由；请编辑供应商并补全至少一个模型映射。",
-        }),
-      );
-    }
-    if (
-      claudeDesktopStatus.mode === "proxy" &&
-      !claudeDesktopStatus.gatewayTokenConfigured
-    ) {
-      messages.push(
-        t("claudeDesktop.statusGatewayTokenMissing", {
-          defaultValue:
-            "当前本地路由 token 尚未生成；重新切换该供应商会写入新的本地 token。",
-        }),
-      );
-    }
 
     const expected = claudeDesktopStatus.expectedBaseUrl?.replace(/\/+$/, "");
     const actual = claudeDesktopStatus.actualBaseUrl?.replace(/\/+$/, "");
@@ -484,19 +410,6 @@ export function ProviderList({
                 onOpenTerminal={onOpenTerminal}
                 onTest={handleTest}
                 isTesting={isChecking(provider.id)}
-                isProxyRunning={supportsFailover && isProxyRunning}
-                isProxyTakeover={supportsFailover && isProxyTakeover}
-                isAutoFailoverEnabled={isFailoverModeActive}
-                failoverPriority={getFailoverPriority(provider.id)}
-                isInFailoverQueue={isInFailoverQueue(provider.id)}
-                onToggleFailover={
-                  supportsFailover
-                    ? (enabled) => handleToggleFailover(provider.id, enabled)
-                    : undefined
-                }
-                activeProviderId={
-                  supportsFailover ? activeProviderId : undefined
-                }
                 isDefaultModel={
                   appId === "hermes"
                     ? isHermesCurrent
@@ -641,13 +554,7 @@ interface SortableProviderCardProps {
   onOpenTerminal?: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
   isTesting: boolean;
-  isProxyRunning: boolean;
-  isProxyTakeover: boolean;
-  isAutoFailoverEnabled: boolean;
-  failoverPriority?: number;
-  isInFailoverQueue: boolean;
-  onToggleFailover?: (enabled: boolean) => void;
-  activeProviderId?: string;
+
   // OpenClaw: default model
   isDefaultModel?: boolean;
   isRemovalProtected?: boolean;
@@ -674,13 +581,7 @@ function SortableProviderCard({
   onOpenTerminal,
   onTest,
   isTesting,
-  isProxyRunning,
-  isProxyTakeover,
-  isAutoFailoverEnabled,
-  failoverPriority,
-  isInFailoverQueue,
-  onToggleFailover,
-  activeProviderId,
+
   isDefaultModel,
   isRemovalProtected,
   isStateChangeProtected,
@@ -723,18 +624,11 @@ function SortableProviderCard({
         onOpenTerminal={onOpenTerminal}
         onTest={onTest}
         isTesting={isTesting}
-        isProxyRunning={isProxyRunning}
-        isProxyTakeover={isProxyTakeover}
         dragHandleProps={{
           attributes,
           listeners,
           isDragging,
         }}
-        isAutoFailoverEnabled={isAutoFailoverEnabled}
-        failoverPriority={failoverPriority}
-        isInFailoverQueue={isInFailoverQueue}
-        onToggleFailover={onToggleFailover}
-        activeProviderId={activeProviderId}
         // OpenClaw: default model
         isDefaultModel={isDefaultModel}
         isRemovalProtected={isRemovalProtected}

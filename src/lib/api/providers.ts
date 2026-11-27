@@ -34,10 +34,8 @@ export interface ClaudeDesktopStatus {
   mode?: "direct" | "proxy" | null;
   expectedBaseUrl?: string | null;
   actualBaseUrl?: string | null;
-  proxyRunning: boolean;
+
   staleRawModels: boolean;
-  missingRouteMappings: boolean;
-  gatewayTokenConfigured: boolean;
 }
 
 export interface ClaudeDesktopDefaultRoute {
@@ -113,10 +111,6 @@ export const providersApi = {
 
   async getClaudeDesktopStatus(): Promise<ClaudeDesktopStatus> {
     return await invoke("get_claude_desktop_status");
-  },
-
-  async getClaudeDesktopDefaultRoutes(): Promise<ClaudeDesktopDefaultRoute[]> {
-    return await invoke("get_claude_desktop_default_routes");
   },
 
   async updateTrayMenu(): Promise<boolean> {
@@ -205,10 +199,6 @@ export const providersApi = {
     return await invoke("import_hermes_providers_from_live");
   },
 };
-
-// ============================================================================
-// 统一供应商（Universal Provider）API
-// ============================================================================
 
 export const universalProvidersApi = {
   /**

@@ -1356,7 +1356,7 @@
     "quickSetModels": "一鍵設定",
     "quickSetSuccess": "已將模型名稱套用至所有角色",
     "advancedOptionsToggle": "進階選項",
-    "advancedOptionsHint": "包含 API 格式、驗證欄位、模型對應等設定。大多數場景下保持預設即可。",
+    "advancedOptionsHint": "包含認證欄位與模型設定。",
     "categoryOfficial": "官方",
     "categoryCnOfficial": "開源官方",
     "categoryAggregation": "聚合服務",
@@ -1578,7 +1578,7 @@
     "defaultModelNotInCatalog": "該模型不在模型映射中，Codex 的 /model 選單不會列出它（直接請求仍然有效）。",
     "addToModelMapping": "加入映射",
     "modelMappingTitle": "模型映射",
-    "modelMappingHint": "產生 Codex model_catalog_json，讓 /model 指令顯示這些第三方模型名；表中條目按填寫內容原樣儲存。修改後需要重新啟動 Codex 才能重新整理模型清單。",
+    "modelMappingHint": "設定 Codex 可用模型的顯示名稱、模型 ID、上下文視窗與思考等級。",
     "addCatalogModel": "新增模型",
     "catalogDisplayName": "顯示名稱",
     "catalogModelId": "模型 ID",
@@ -1605,7 +1605,7 @@
     "reasoningEffortHint": "上游支援 low/high/max 等思考深度控制時啟用。啟用後會自動啟用思考模式，並把 Codex 的 reasoning.effort 轉成上游 Chat 參數。",
     "reasoningGroupTitle": "思考能力",
     "reasoningSectionHint": "預設供應商已自動設定；自訂供應商會按名稱/位址自動推斷。僅當自動識別不準時才需手動覆寫。",
-    "advancedSectionHint": "包含上游格式、模型映射、思考能力與自訂 User-Agent。使用 Chat Completions 協定的供應商需開啟路由接管才能使用。",
+    "advancedSectionHint": "設定 Codex 模型目錄中的模型、上下文視窗與思考等級。",
     "noCommonConfigToApply": "通用設定片段為空或沒有可寫入的內容"
   },
   "geminiConfig": {

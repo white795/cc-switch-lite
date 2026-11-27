@@ -1,7 +1,4 @@
 import type { OpenCodeModel, OpenCodeProviderConfig } from "@/types";
-import type { PricingModelSourceOption } from "../ProviderAdvancedConfig";
-
-// ── Default configs ──────────────────────────────────────────────────
 
 export const CLAUDE_DEFAULT_CONFIG = JSON.stringify({ env: {} }, null, 2);
 export const CLAUDE_DESKTOP_DEFAULT_CONFIG = JSON.stringify(
@@ -66,8 +63,6 @@ export const OPENCLAW_DEFAULT_CONFIG = JSON.stringify(
   null,
   2,
 );
-
-// ── Pure functions ───────────────────────────────────────────────────
 
 export function isKnownOpencodeOptionKey(key: string): boolean {
   return OPENCODE_KNOWN_OPTION_KEYS.includes(
@@ -158,8 +153,3 @@ export function toOpencodeExtraOptions(
 }
 
 export { buildOmoProfilePreview } from "@/types/omo";
-
-export const normalizePricingSource = (
-  value?: string,
-): PricingModelSourceOption =>
-  value === "request" || value === "response" ? value : "inherit";
