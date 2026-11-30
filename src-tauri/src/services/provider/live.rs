@@ -2027,7 +2027,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_oauth_effective_settings_backfill_gpt_context_defaults() {
+    fn legacy_codex_oauth_provider_is_rejected_for_claude() {
         let db = Database::memory().expect("create memory db");
         let mut provider = Provider::with_id(
             "codex-oauth".to_string(),
@@ -2044,25 +2044,23 @@ mod tests {
             ..Default::default()
         });
 
-        let effective =
-            build_effective_settings_with_common_config(&db, &AppType::Claude, &provider)
-                .expect("build effective settings");
-        assert_eq!(
-            effective["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
-            json!("372000")
-        );
-        assert_eq!(
-            effective["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
-            json!("372000")
-        );
+        let err = build_effective_provider_for_live(&db, &AppType::Claude, &provider)
+            .expect_err("legacy managed provider must be rejected");
+        assert!(matches!(
+            err,
+            AppError::Localized {
+                key: "provider.managedAuthUnavailable",
+                ..
+            }
+        ));
     }
 
     #[test]
-    fn codex_oauth_context_defaults_preserve_user_overrides() {
+    fn claude_effective_settings_preserve_user_context_values() {
         let db = Database::memory().expect("create memory db");
-        let mut provider = Provider::with_id(
-            "codex-oauth".to_string(),
-            "Codex".to_string(),
+        let provider = Provider::with_id(
+            "claude-custom".to_string(),
+            "Claude".to_string(),
             json!({
                 "env": {
                     "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "500000",
@@ -2071,11 +2069,6 @@ mod tests {
             }),
             None,
         );
-        provider.meta = Some(crate::provider::ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
-            ..Default::default()
-        });
-
         let effective =
             build_effective_settings_with_common_config(&db, &AppType::Claude, &provider)
                 .expect("build effective settings");
@@ -2090,7 +2083,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_oauth_context_defaults_ignore_legacy_common_config_values() {
+    fn claude_effective_settings_preserve_common_context_values() {
         let db = Database::memory().expect("create memory db");
         db.set_config_snippet(
             AppType::Claude.as_str(),
@@ -2104,15 +2097,14 @@ mod tests {
                 .to_string(),
             ),
         )
-        .expect("save legacy common config");
+        .expect("save common config");
         let mut provider = Provider::with_id(
-            "codex-oauth".to_string(),
-            "Codex".to_string(),
-            json!({ "env": { "ANTHROPIC_MODEL": "gpt-5.6" } }),
+            "claude-custom".to_string(),
+            "Claude".to_string(),
+            json!({ "env": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" } }),
             None,
         );
         provider.meta = Some(crate::provider::ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
             common_config_enabled: Some(true),
             ..Default::default()
         });
@@ -2122,16 +2114,16 @@ mod tests {
                 .expect("build effective settings");
         assert_eq!(
             effective["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
-            json!("372000")
+            json!("262144")
         );
         assert_eq!(
             effective["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
-            json!("372000")
+            json!("262144")
         );
     }
 
     #[test]
-    fn codex_oauth_context_defaults_skip_non_gpt56_models() {
+    fn claude_disabled_common_config_preserves_provider_context_values() {
         let db = Database::memory().expect("create memory db");
         db.set_config_snippet(
             AppType::Claude.as_str(),
@@ -2145,28 +2137,26 @@ mod tests {
                 .to_string(),
             ),
         )
-        .expect("save legacy common config");
+        .expect("save common config");
         let mut provider = Provider::with_id(
-            "codex-oauth".to_string(),
-            "Codex".to_string(),
+            "claude-custom".to_string(),
+            "Claude".to_string(),
             json!({
                 "env": {
-                    "ANTHROPIC_MODEL": "gpt-5.5",
+                    "ANTHROPIC_MODEL": "claude-sonnet-4-6",
                     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000"
                 }
             }),
             None,
         );
         provider.meta = Some(crate::provider::ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
-            common_config_enabled: Some(true),
+            common_config_enabled: Some(false),
             ..Default::default()
         });
 
         let effective =
             build_effective_settings_with_common_config(&db, &AppType::Claude, &provider)
                 .expect("build effective settings");
-        // 旧模型不注入 372K 默认值，遗留共享片段带进来的值也要剥掉
         assert!(effective["env"]
             .get("CLAUDE_CODE_MAX_CONTEXT_TOKENS")
             .is_none());
@@ -2177,65 +2167,67 @@ mod tests {
         );
     }
 
-    /// 往返不动点：注入产物只活在 live，切走回灌后存储配置必须与注入前一致，
-    /// 否则程序默认值固化成"用户显式值"，之后调默认值永远压不动。
     #[test]
-    fn codex_oauth_backfill_strips_injected_context_defaults() {
+    fn claude_backfill_strips_common_context_values() {
         let db = Database::memory().expect("create memory db");
+        db.set_config_snippet(
+            AppType::Claude.as_str(),
+            Some(
+                json!({
+                    "env": {
+                        "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "262144",
+                        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "262144"
+                    }
+                })
+                .to_string(),
+            ),
+        )
+        .expect("save common config");
         let mut provider = Provider::with_id(
-            "codex-oauth".to_string(),
-            "Codex".to_string(),
-            json!({ "env": { "ANTHROPIC_MODEL": "gpt-5.6" } }),
+            "claude-custom".to_string(),
+            "Claude".to_string(),
+            json!({ "env": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" } }),
             None,
         );
         provider.meta = Some(crate::provider::ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
+            common_config_enabled: Some(true),
             ..Default::default()
         });
 
-        // 模拟写 live：注入了两个上下文默认值
         let live = build_effective_settings_with_common_config(&db, &AppType::Claude, &provider)
             .expect("build effective settings");
         assert_eq!(
             live["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
-            json!("372000")
+            json!("262144")
+        );
+        assert_eq!(
+            live["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
+            json!("262144")
         );
 
-        // 模拟切走回灌：注入产物被剥掉，其余字段原样保留
         let backfilled =
             strip_common_config_from_live_settings(&db, &AppType::Claude, &provider, live);
-        assert!(backfilled["env"]
-            .get("CLAUDE_CODE_MAX_CONTEXT_TOKENS")
-            .is_none());
-        assert!(backfilled["env"]
-            .get("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
-            .is_none());
-        assert_eq!(backfilled["env"]["ANTHROPIC_MODEL"], json!("gpt-5.6"));
+        assert_eq!(backfilled, provider.settings_config);
     }
 
     #[test]
-    fn codex_oauth_backfill_keeps_user_context_values() {
+    fn claude_backfill_keeps_user_context_values() {
         let db = Database::memory().expect("create memory db");
-        let mut provider = Provider::with_id(
-            "codex-oauth".to_string(),
-            "Codex".to_string(),
+        let provider = Provider::with_id(
+            "claude-custom".to_string(),
+            "Claude".to_string(),
             json!({
                 "env": {
-                    "ANTHROPIC_MODEL": "gpt-5.6",
+                    "ANTHROPIC_MODEL": "claude-sonnet-4-6",
                     "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "500000"
                 }
             }),
             None,
         );
-        provider.meta = Some(crate::provider::ProviderMeta {
-            provider_type: Some("codex_oauth".to_string()),
-            ..Default::default()
-        });
-
-        // live 里：MAX 是用户显式值；ACW 被用户手改成了非默认数字
+        // live 里：MAX 是供应商配置值；ACW 是用户在 live 文件中手动添加的值
         let live = json!({
             "env": {
-                "ANTHROPIC_MODEL": "gpt-5.6",
+                "ANTHROPIC_MODEL": "claude-sonnet-4-6",
                 "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "500000",
                 "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000"
             }

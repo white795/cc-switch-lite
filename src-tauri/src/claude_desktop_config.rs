@@ -966,35 +966,45 @@ mod tests {
             .model = "mimo-v2.5-pro".to_string();
 
         let err = validate_provider(&provider).expect_err("direct mapping should fail");
-        assert!(err.to_string().contains("本地路由模式"));
+        assert!(matches!(
+            err,
+            AppError::Localized {
+                key: "claude_desktop.provider.direct_mapping_unsupported",
+                ..
+            }
+        ));
     }
 
     #[test]
-    fn claude_desktop_proxy_apply_writes_local_gateway_profile_with_safe_models() {
+    fn claude_desktop_rejects_legacy_proxy_without_changing_existing_config() {
         let temp = TempDir::new().expect("tempdir");
         let paths = test_paths(temp.path());
-        let provider = proxy_provider("proxy");
         let db = test_db();
 
-        apply_provider_to_paths(&db, &provider, &paths).expect("apply proxy provider");
+        apply_provider_to_paths(&db, &direct_provider_with_models("direct"), &paths)
+            .expect("apply direct provider");
+        let before = snapshot_files(&paths).expect("snapshot existing config");
 
-        let profile: Value = read_json_file(&paths.profile_path).expect("read profile");
-        assert_eq!(
-            profile["inferenceGatewayBaseUrl"],
-            json!("http://127.0.0.1:15721/claude-desktop")
-        );
-        assert_eq!(profile["inferenceGatewayAuthScheme"], json!("bearer"));
-        assert_eq!(profile["coworkEgressAllowedHosts"], json!(["*"]));
-        assert_ne!(profile["inferenceGatewayApiKey"], json!("test-token"));
-        assert!(profile["inferenceGatewayApiKey"]
-            .as_str()
-            .expect("gateway token")
-            .starts_with("ccs-"));
-        assert_eq!(
-            profile["inferenceModels"],
-            json!([{ "name": "claude-sonnet-4-6", "labelOverride": "Kimi K2", "supports1m": true }])
-        );
-        assert!(!profile.to_string().contains("kimi-k2"));
+        for (api_format, expected_key) in [
+            (
+                "openai_chat",
+                "claude_desktop.provider.api_format_unsupported",
+            ),
+            ("anthropic", "claude_desktop.provider.mode_unsupported"),
+        ] {
+            let mut provider = proxy_provider("proxy");
+            provider.meta.as_mut().expect("meta").api_format = Some(api_format.to_string());
+            let err = apply_provider_to_paths(&db, &provider, &paths)
+                .expect_err("legacy proxy provider must be rejected");
+            assert!(matches!(err, AppError::Localized { key, .. } if key == expected_key));
+
+            for snapshot in &before {
+                assert_eq!(
+                    &fs::read(&snapshot.path).expect("read existing config"),
+                    snapshot.content.as_ref().expect("existing config bytes")
+                );
+            }
+        }
     }
 
     #[test]
