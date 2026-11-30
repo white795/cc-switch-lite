@@ -11,11 +11,11 @@
 use crate::config::get_claude_config_dir;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
-use crate::usage::calculator::{CostCalculator, ModelPricing};
-use crate::usage::TokenUsage;
 use crate::services::usage_stats::{
     effective_usage_log_filter, find_model_pricing, should_skip_session_insert, DedupKey,
 };
+use crate::usage::calculator::{CostCalculator, ModelPricing};
+use crate::usage::TokenUsage;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1405,10 +1405,7 @@ mod tests {
             let conn = lock_conn!(db.conn);
             let msg_x_rows: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM proxy_request_logs WHERE request_id = ?1",
-                rusqlite::params![format!(
-                    "{}msg_x",
-                    crate::usage::SESSION_REQUEST_ID_PREFIX
-                )],
+                rusqlite::params![format!("{}msg_x", crate::usage::SESSION_REQUEST_ID_PREFIX)],
                 |row| row.get(0),
             )?;
             assert_eq!(msg_x_rows, 0, "重写内容不得入库");
@@ -1469,10 +1466,7 @@ mod tests {
         let conn = lock_conn!(db.conn);
         let msg_a_rows: i64 = conn.query_row(
             "SELECT COUNT(*) FROM proxy_request_logs WHERE request_id = ?1",
-            rusqlite::params![format!(
-                "{}msg_a",
-                crate::usage::SESSION_REQUEST_ID_PREFIX
-            )],
+            rusqlite::params![format!("{}msg_a", crate::usage::SESSION_REQUEST_ID_PREFIX)],
             |row| row.get(0),
         )?;
         drop(conn);

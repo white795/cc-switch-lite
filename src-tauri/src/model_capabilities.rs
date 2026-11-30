@@ -169,5 +169,4 @@ mod tests {
             ImageInputCapability::Unsupported
         );
     }
-
 }

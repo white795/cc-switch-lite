@@ -43,6 +43,7 @@ concurrency:
 jobs:
   sync-to-r2:
     name: Sync release to R2
+    if: github.repository == 'farion1231/cc-switch'
     runs-on: ubuntu-22.04
     env:
       R2_BUCKET: cc-switch-releases
