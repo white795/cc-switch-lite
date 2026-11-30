@@ -68,7 +68,6 @@ import { AddProviderDialog } from "@/components/providers/AddProviderDialog";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SettingsPage } from "@/components/settings/SettingsPage";
-import { UpdateBadge } from "@/components/UpdateBadge";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import UsageScriptModal from "@/components/UsageScriptModal";
 import UnifiedMcpPanel from "@/components/mcp/UnifiedMcpPanel";
@@ -1306,7 +1305,7 @@ function App() {
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <span className="text-lg font-semibold">CC Switch</span>
+                <span className="text-lg font-semibold">CC Switch Lite</span>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1319,12 +1318,6 @@ function App() {
                 >
                   <Settings className="w-4 h-4" />
                 </Button>
-                <UpdateBadge
-                  onClick={() => {
-                    setSettingsDefaultTab("about");
-                    setCurrentView("settings");
-                  }}
-                />
                 {
                   <Button
                     variant="ghost"

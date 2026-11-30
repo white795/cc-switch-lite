@@ -1,10 +1,10 @@
 [package]
 name = "cc-switch"
-version = "3.20.4"
-description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
+version = "3.21.0"
+description = "CC Switch Lite: configuration switching, session history and usage statistics"
 authors = ["Jason Young"]
 license = "MIT"
-repository = "https://github.com/farion1231/cc-switch"
+repository = "https://github.com/white795/cc-switch-lite"
 edition = "2021"
 rust-version = "1.85.0"
 
