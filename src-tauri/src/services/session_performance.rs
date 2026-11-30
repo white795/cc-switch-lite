@@ -21,10 +21,48 @@ pub struct SessionTiming {
     pub output_tokens: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodexServiceTier {
+    Priority,
+    Default,
+    Unknown,
+}
+
+impl rusqlite::types::ToSql for CodexServiceTier {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(match self {
+            Self::Priority => "priority",
+            Self::Default => "default",
+            Self::Unknown => "unknown",
+        }
+        .into())
+    }
+}
+
+impl rusqlite::types::FromSql for CodexServiceTier {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "priority" => Ok(Self::Priority),
+            "default" => Ok(Self::Default),
+            "unknown" => Ok(Self::Unknown),
+            value => Err(rusqlite::types::FromSqlError::Other(
+                format!("Unknown Codex service tier: {value}").into(),
+            )),
+        }
+    }
+}
+
+#[derive(Default)]
+struct RequestMetadata {
+    timing: Option<(usize, Option<TextTiming>)>,
+    service_tier: Option<CodexServiceTier>,
+}
+
 #[derive(Default)]
 pub(super) struct FileTimings {
     // Codex reports latency per turn and text streaming per response.
-    requests: HashMap<String, (usize, Option<TextTiming>)>,
+    requests: HashMap<String, RequestMetadata>,
     samples: Vec<Sample>,
 }
 
@@ -39,6 +77,7 @@ struct Sample {
     id: String,
     timing: SessionTiming,
     last_request: Option<String>,
+    mixed_service_tiers: bool,
 }
 
 impl FileTimings {
@@ -50,20 +89,28 @@ impl FileTimings {
         requests: impl IntoIterator<Item = (String, Option<TextTiming>)>,
     ) {
         let mut last_request = None;
+        let mut tiers = HashSet::new();
         for (id, text) in requests {
             last_request = Some(id.clone());
-            self.requests.insert(id, (self.samples.len(), text));
+            let request = self.requests.entry(id).or_default();
+            request.timing = Some((self.samples.len(), text));
+            tiers.insert(request.service_tier);
         }
         self.samples.push(Sample {
             model,
             id: sample_id,
             timing,
             last_request,
+            mixed_service_tiers: tiers.len() > 1,
         });
     }
 
     pub(super) fn request(&mut self, model: String, id: String, timing: SessionTiming) {
         self.add(model, id.clone(), timing, [(id, None)]);
+    }
+
+    pub(super) fn set_service_tier(&mut self, id: String, tier: Option<CodexServiceTier>) {
+        self.requests.entry(id).or_default().service_tier = tier;
     }
 }
 
@@ -258,6 +305,8 @@ impl SourceFile {
 pub struct PerformanceSummary {
     pub app: String,
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<CodexServiceTier>,
     pub median_first_ms: Option<f64>,
     pub first_samples: usize,
     pub tokens_per_second: Option<f64>,
@@ -289,12 +338,18 @@ impl Totals {
         }
     }
 
-    fn finish(mut self, app: String, model: String) -> PerformanceSummary {
+    fn finish(
+        mut self,
+        app: String,
+        model: String,
+        service_tier: Option<CodexServiceTier>,
+    ) -> PerformanceSummary {
         self.first.sort_unstable();
         let n = self.first.len();
         PerformanceSummary {
             app,
             model,
+            service_tier,
             median_first_ms: (n > 0)
                 .then(|| (self.first[(n - 1) / 2] as f64 + self.first[n / 2] as f64) / 2.0),
             first_samples: n,
@@ -321,7 +376,7 @@ pub fn session_summary(app: &str, source_path: &Path) -> Result<Vec<PerformanceS
     }
     Ok(groups
         .into_iter()
-        .map(|(model, sum)| sum.finish(app.into(), model))
+        .map(|(model, sum)| sum.finish(app.into(), model, None))
         .collect())
 }
 
@@ -330,6 +385,7 @@ pub(super) struct RequestRef {
     pub source: String,
     pub session: Option<String>,
     pub model: String,
+    pub service_tier: Option<CodexServiceTier>,
 }
 
 fn app_for_source(source: &str) -> Option<&'static str> {
@@ -346,7 +402,13 @@ fn app_for_source(source: &str) -> Option<&'static str> {
 // Codex request id names the physical rollout, also after a revert or fork.
 fn visit_requests(
     keys: &[RequestRef],
-    mut visit: impl FnMut(&RequestRef, &str, &Sample, Option<TextTiming>),
+    mut visit: impl FnMut(
+        &RequestRef,
+        &str,
+        Option<&Sample>,
+        Option<TextTiming>,
+        Option<CodexServiceTier>,
+    ),
 ) {
     for app in ["agy", "codex", "claude", "pi"] {
         let mut wanted: HashMap<_, _> = keys
@@ -432,9 +494,15 @@ fn visit_requests(
                     continue;
                 }
             };
-            for (id, (slot, text)) in &data.requests {
+            for (id, metadata) in &data.requests {
                 if let Some(key) = wanted.remove(id.as_str()) {
-                    visit(key, app, &data.samples[*slot], *text);
+                    visit(
+                        key,
+                        app,
+                        metadata.timing.map(|(slot, _)| &data.samples[slot]),
+                        metadata.timing.and_then(|(_, text)| text),
+                        metadata.service_tier,
+                    );
                 }
             }
         }
@@ -450,44 +518,55 @@ pub fn enrich_logs(logs: &mut [super::usage_stats::RequestLogDetail]) {
                 source: log.data_source.clone()?,
                 session: log.session_id.clone(),
                 model: String::new(),
+                service_tier: log.service_tier,
             })
         })
         .collect();
     let mut found = HashMap::new();
-    visit_requests(&keys, |key, app, sample, text| {
-        let mut timing = sample.timing.clone();
-        if app == "codex" {
-            timing.output_tokens = text.map_or(0, |s| s.tokens);
-            timing.generation_ms = text.map(|s| s.ms);
-        }
+    visit_requests(&keys, |key, app, sample, text, _| {
+        let timing = sample.map(|sample| {
+            let mut timing = sample.timing.clone();
+            if app == "codex" {
+                timing.output_tokens = text.map_or(0, |s| s.tokens);
+                timing.generation_ms = text.map(|s| s.ms);
+            }
+            timing
+        });
         found.insert(key.id.clone(), timing);
     });
     for log in logs {
-        log.session_timing = found.remove(&log.request_id);
+        log.session_timing = found.remove(&log.request_id).flatten();
     }
 }
 
 pub(super) fn model_summaries(keys: &[RequestRef]) -> Vec<PerformanceSummary> {
-    let mut groups = BTreeMap::<(String, String), Totals>::new();
+    let mut groups = BTreeMap::<(String, String, Option<CodexServiceTier>), Totals>::new();
     let mut seen = HashSet::new();
-    visit_requests(keys, |key, app, sample, _| {
+    visit_requests(keys, |key, app, sample, _, tier| {
+        let Some(sample) = sample else {
+            return;
+        };
         // Attribute a turn to its last billed request so adjacent date ranges
         // cannot both count it. A multi-model turn has no single model speed.
         if app == "codex"
-            && (sample.last_request.as_deref() != Some(&key.id) || sample.model == "mixed")
+            && (sample.last_request.as_deref() != Some(&key.id)
+                || sample.model == "mixed"
+                || (key.model != "codex-auto-review"
+                    && (sample.mixed_service_tiers
+                        || key.service_tier != Some(tier.unwrap_or(CodexServiceTier::Unknown)))))
         {
             return;
         }
         if seen.insert((app.to_owned(), sample.id.clone())) {
             groups
-                .entry((app.into(), key.model.clone()))
+                .entry((app.into(), key.model.clone(), key.service_tier))
                 .or_default()
                 .push(&sample.timing, app);
         }
     });
     groups
         .into_iter()
-        .map(|((app, model), sum)| sum.finish(app, model))
+        .map(|((app, model, tier), sum)| sum.finish(app, model, tier))
         .collect()
 }
 
@@ -513,11 +592,11 @@ mod tests {
         for s in &data.samples {
             sum.push(&s.timing, "claude");
         }
-        let summary = sum.finish("claude".into(), "m".into());
+        let summary = sum.finish("claude".into(), "m".into(), None);
         assert_eq!(summary.first_samples, 2);
         assert_eq!(summary.median_first_ms, Some(2000.0));
         assert_eq!(summary.tokens_per_second, Some(25000.0 / 7000.0));
-        let a = &data.samples[data.requests["session:a"].0].timing;
+        let a = &data.samples[data.requests["session:a"].timing.unwrap().0].timing;
         assert_eq!(
             (a.elapsed_ms, a.generation_ms, a.output_tokens),
             (Some(5000), None, 15)
@@ -542,6 +621,10 @@ mod tests {
             ("Reasoning", 1000, 1001, None, 2908),
             ("AgentMessage", 2000, 5937, Some(226), 743),
         ] {
+            emit(
+                "event_msg",
+                json!({"type":"thread_settings_applied","thread_id":thread,"thread_settings":{"service_tier":if kind == "Reasoning" {"priority"} else {"default"}}}),
+            );
             let usage = json!({"input_tokens":1,"output_tokens":output});
             let item = json!({"type":"item_completed","thread_id":thread,"turn_id":"turn","started_at_ms":start,"completed_at_ms":end,"content_token_count":visible,"item":{"id":kind,"type":kind}});
             emit("event_msg", item.clone());
@@ -566,6 +649,7 @@ mod tests {
         let data = session_usage_codex::performance_file(&path).unwrap();
         assert_eq!((data.requests.len(), data.samples.len()), (2, 1));
         let sample = &data.samples[0];
+        assert!(sample.mixed_service_tiers);
         assert_eq!(
             sample.last_request,
             Some(format!("codex_session:thread-v1:{thread}:2"))
@@ -580,12 +664,151 @@ mod tests {
         );
         assert!(
             data.requests[&format!("codex_session:thread-v1:{thread}:1")]
+                .timing
+                .unwrap()
                 .1
                 .is_none()
         );
         let text = data.requests[&format!("codex_session:thread-v1:{thread}:2")]
+            .timing
+            .unwrap()
             .1
             .unwrap();
         assert_eq!((text.tokens, text.ms), (226, 3937));
+        assert_eq!(
+            data.requests[&format!("codex_session:thread-v1:{thread}:1")].service_tier,
+            Some(CodexServiceTier::Priority)
+        );
+        assert_eq!(
+            data.requests[&format!("codex_session:thread-v1:{thread}:2")].service_tier,
+            Some(CodexServiceTier::Default)
+        );
+    }
+
+    #[test]
+    fn codex_service_tiers_follow_snapshots_without_relabeling_duplicate_usage() {
+        let temp = tempfile::tempdir().unwrap();
+        let thread = "00000000-0000-4000-8000-000000000112";
+        let path = temp.path().join(format!("rollout-{thread}.jsonl"));
+        let mut file = fs::File::create(&path).unwrap();
+        let mut emit = |kind: &str, payload| {
+            writeln!(file, "{}", json!({"type":kind,"payload":payload})).unwrap()
+        };
+        emit("session_meta", json!({"id":thread}));
+        emit("event_msg", json!({"type":"task_started","turn_id":"turn"}));
+        emit(
+            "event_msg",
+            json!({"type":"token_count","info":{"total_token_usage":{"input_tokens":100}}}),
+        );
+        for (tier, input) in [
+            (json!("priority"), 200),
+            (json!("default"), 200), // A repeated usage snapshot is not a new request.
+            (json!("default"), 300),
+            (json!("fast"), 400),
+            (json!(null), 500),
+            (json!("priority"), 600),
+            (json!("flex"), 700),
+        ] {
+            emit(
+                "event_msg",
+                json!({"type":"thread_settings_applied","thread_id":thread,"thread_settings":{"service_tier":tier}}),
+            );
+            emit(
+                "event_msg",
+                json!({"type":"token_count","info":{"total_token_usage":{"input_tokens":input}}}),
+            );
+        }
+        emit("event_msg", json!({"type":"turn_aborted","turn_id":"turn"}));
+
+        let data = session_usage_codex::performance_file(&path).unwrap();
+        let expected = [
+            None,
+            Some(CodexServiceTier::Priority),
+            Some(CodexServiceTier::Default),
+            Some(CodexServiceTier::Priority),
+            None,
+            Some(CodexServiceTier::Priority),
+            None,
+        ];
+        assert_eq!(data.requests.len(), expected.len());
+        assert!(data.samples.is_empty());
+        for (i, tier) in expected.into_iter().enumerate() {
+            let request = &data.requests[&format!("codex_session:thread-v1:{thread}:{}", i + 1)];
+            assert_eq!(request.service_tier, tier);
+            assert!(request.timing.is_none());
+        }
+    }
+
+    #[test]
+    fn codex_service_tiers_ignore_foreign_snapshots_and_clear_missing_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let thread = "00000000-0000-4000-8000-000000000113";
+        let parent = "00000000-0000-4000-8000-000000000114";
+        let path = temp.path().join(format!("rollout-{thread}.jsonl"));
+        let mut file = fs::File::create(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"session_meta","payload":{"id":thread,"parent_thread_id":parent}})
+        )
+        .unwrap();
+        let snapshots = [
+            json!({"thread_id":parent,"thread_settings":{"service_tier":"priority"}}),
+            json!({"thread_id":thread,"thread_settings":{"service_tier":"default"}}),
+            json!({"thread_id":parent,"thread_settings":{"service_tier":"priority"}}),
+            json!({"thread_settings":{"service_tier":"priority"}}),
+            json!({"thread_id":thread,"thread_settings":{}}),
+        ];
+        for (i, mut payload) in snapshots.into_iter().enumerate() {
+            payload["type"] = json!("thread_settings_applied");
+            writeln!(file, "{}", json!({"type":"event_msg","payload":payload})).unwrap();
+            writeln!(file, "{}", json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":(i + 1) * 100}}}})).unwrap();
+        }
+        let data = session_usage_codex::performance_file(&path).unwrap();
+        for (i, tier) in [
+            None,
+            Some(CodexServiceTier::Default),
+            Some(CodexServiceTier::Default),
+            Some(CodexServiceTier::Priority),
+            None,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                data.requests[&format!("codex_session:thread-v1:{thread}:{}", i + 1)].service_tier,
+                tier
+            );
+        }
+    }
+
+    #[test]
+    fn codex_service_tier_cache_refreshes_when_a_live_session_grows() {
+        let temp = tempfile::tempdir().unwrap();
+        let thread = "00000000-0000-4000-8000-000000000115";
+        let path = temp.path().join(format!("rollout-{thread}.jsonl"));
+        let mut file = fs::File::create(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"session_meta","payload":{"id":thread}})
+        )
+        .unwrap();
+        let source = SourceFile { path, agy_db: None };
+        for (i, tier) in ["priority", "default"].into_iter().enumerate() {
+            writeln!(file, "{}", json!({"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":tier}}})).unwrap();
+            writeln!(file, "{}", json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":(i + 1) * 100}}}})).unwrap();
+            let data = source.read("codex").unwrap();
+            assert_eq!(data.requests.len(), i + 1);
+            assert_eq!(
+                data.requests[&format!("codex_session:thread-v1:{thread}:1")].service_tier,
+                Some(CodexServiceTier::Priority)
+            );
+        }
+        let data = source.read("codex").unwrap();
+        assert_eq!(
+            data.requests[&format!("codex_session:thread-v1:{thread}:2")].service_tier,
+            Some(CodexServiceTier::Default)
+        );
     }
 }

@@ -93,6 +93,10 @@ pub struct ProviderStats {
 #[serde(rename_all = "camelCase")]
 pub struct ModelStats {
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<super::session_performance::CodexServiceTier>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_multiplier: Option<String>,
     pub request_count: u64,
     pub total_tokens: u64,
     pub total_cost: String,
@@ -156,6 +160,8 @@ pub struct RequestLogDetail {
     pub(super) session_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_timing: Option<super::session_performance::SessionTiming>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<super::session_performance::CodexServiceTier>,
     pub status_code: u16,
     pub error_message: Option<String>,
     pub created_at: i64,
@@ -166,15 +172,15 @@ pub struct RequestLogDetail {
     pub pricing_model: Option<String>,
 }
 
-/// 把 27 列的查询结果映射为 `RequestLogDetail`。
+/// 把 28 列的查询结果映射为 `RequestLogDetail`。
 ///
-/// 调用方的 SELECT **必须**按以下顺序返回 27 列：
+/// 调用方的 SELECT **必须**按以下顺序返回 28 列：
 /// `request_id, provider_id, provider_name, app_type, model, request_model,
 ///  cost_multiplier, input_tokens, output_tokens, cache_read_tokens,
 ///  cache_creation_tokens, input_cost_usd, output_cost_usd, cache_read_cost_usd,
 ///  cache_creation_cost_usd, total_cost_usd, is_streaming, latency_ms,
 ///  first_token_ms, duration_ms, status_code, error_message, created_at,
-///  data_source, pricing_model, input_token_semantics, session_id`
+///  data_source, pricing_model, input_token_semantics, session_id, service_tier`
 ///
 /// 不需要 provider_name 时（如 backfill）SELECT `NULL AS provider_name` 占位即可。
 fn row_to_request_log_detail(row: &rusqlite::Row<'_>) -> rusqlite::Result<RequestLogDetail> {
@@ -209,6 +215,7 @@ fn row_to_request_log_detail(row: &rusqlite::Row<'_>) -> rusqlite::Result<Reques
         input_token_semantics: row.get::<_, i64>(25)?,
         session_id: row.get(26)?,
         session_timing: None,
+        service_tier: row.get(27)?,
     })
 }
 
@@ -1520,32 +1527,43 @@ impl Database {
         let fresh_input_rollup = fresh_input_sql("r");
         let detail_model = effective_model_sql("l");
         let rollup_model = effective_model_sql("r");
+        let detail_tier = format!(
+            "CASE WHEN l.app_type = 'codex' AND {detail_model} <> 'codex-auto-review'
+             THEN COALESCE(l.service_tier, 'unknown') END"
+        );
+        let rollup_tier = format!(
+            "CASE WHEN r.app_type = 'codex' AND {rollup_model} <> 'codex-auto-review'
+             THEN COALESCE(NULLIF(r.service_tier, ''), 'unknown') END"
+        );
         let sql = format!(
             "SELECT
                 model,
                 SUM(request_count) as request_count,
                 SUM(total_tokens) as total_tokens,
-                SUM(total_cost) as total_cost
+                SUM(total_cost) as total_cost,
+                service_tier
             FROM (
                 SELECT {detail_model} as model,
                     COUNT(*) as request_count,
                     COALESCE(SUM({fresh_input_detail} + l.output_tokens), 0) as total_tokens,
-                    COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0) as total_cost
+                    COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0) as total_cost,
+                    {detail_tier} as service_tier
                 FROM proxy_request_logs l
                 {detail_join}
                 {detail_where}
-                GROUP BY {detail_model}
+                GROUP BY {detail_model}, {detail_tier}
                 UNION ALL
                 SELECT {rollup_model},
                     COALESCE(SUM(r.request_count), 0),
                     COALESCE(SUM({fresh_input_rollup} + r.output_tokens), 0),
-                    COALESCE(SUM(CAST(r.total_cost_usd AS REAL)), 0)
+                    COALESCE(SUM(CAST(r.total_cost_usd AS REAL)), 0),
+                    {rollup_tier}
                 FROM usage_daily_rollups r
                 {rollup_join}
                 {rollup_where}
-                GROUP BY {rollup_model}
+                GROUP BY {rollup_model}, {rollup_tier}
             )
-            GROUP BY model
+            GROUP BY model, service_tier
             ORDER BY total_cost DESC"
         );
 
@@ -1564,8 +1582,15 @@ impl Database {
                 0.0
             };
 
+            let model: String = row.get(0)?;
+            let service_tier = row.get(4)?;
+            let cost_multiplier =
+                super::session_usage_codex::codex_subscription_multiplier(&model, service_tier)
+                    .map(|value| value.to_string());
             Ok(ModelStats {
-                model: row.get(0)?,
+                model,
+                service_tier,
+                cost_multiplier,
                 request_count: request_count as u64,
                 total_tokens: row.get::<_, i64>(2)? as u64,
                 total_cost: format!("{total_cost:.6}"),
@@ -1585,7 +1610,7 @@ impl Database {
         if include_performance {
             let keys = {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT l.request_id, l.data_source, l.session_id, {detail_model}
+                    "SELECT l.request_id, l.data_source, l.session_id, {detail_model}, {detail_tier}
                      FROM proxy_request_logs l {detail_join} {detail_where}
                      AND l.data_source IN ('agy_session', 'session_log', 'codex_session', 'pi_session')"
                 ))?;
@@ -1596,13 +1621,16 @@ impl Database {
                             source: row.get(1)?,
                             session: row.get(2)?,
                             model: row.get(3)?,
+                            service_tier: row.get(4)?,
                         })
                     })?;
                 rows.collect::<Result<Vec<_>, _>>()?
             };
             drop(conn);
             for summary in super::session_performance::model_summaries(&keys) {
-                if let Some(stat) = stats.iter_mut().find(|stat| stat.model == summary.model) {
+                if let Some(stat) = stats.iter_mut().find(|stat| {
+                    stat.model == summary.model && stat.service_tier == summary.service_tier
+                }) {
                     stat.performance.push(summary);
                 }
             }
@@ -1681,7 +1709,7 @@ impl Database {
                     l.input_cost_usd, l.output_cost_usd, l.cache_read_cost_usd, l.cache_creation_cost_usd, l.total_cost_usd,
                     l.is_streaming, l.latency_ms, l.first_token_ms, l.duration_ms,
                     l.status_code, l.error_message, l.created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics, l.session_id
+                    l.input_token_semantics, l.session_id, l.service_tier
              FROM proxy_request_logs l
              LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
              {where_clause}
@@ -1725,7 +1753,7 @@ impl Database {
                     input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
                     is_streaming, latency_ms, first_token_ms, duration_ms,
                     status_code, error_message, l.created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics, l.session_id
+                    l.input_token_semantics, l.session_id, l.service_tier
              FROM proxy_request_logs l
              LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
              WHERE l.request_id = ?"
@@ -1881,7 +1909,7 @@ impl Database {
                         input_cost_usd, output_cost_usd, cache_read_cost_usd,
                         cache_creation_cost_usd, total_cost_usd, is_streaming, latency_ms,
                         first_token_ms, duration_ms, status_code, error_message, created_at,
-                        data_source, pricing_model, input_token_semantics, session_id
+                        data_source, pricing_model, input_token_semantics, session_id, service_tier
              FROM proxy_request_logs
              WHERE CAST(total_cost_usd AS REAL) <= 0
                AND (input_tokens > 0 OR output_tokens > 0
@@ -2424,6 +2452,63 @@ fn should_try_pricing_prefix_match(model_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_review_model_stats_merge_all_tiers_and_rollups() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        {
+            let conn = lock_conn!(db.conn);
+            for (index, tier) in [Some("priority"), Some("default"), Some("unknown"), None]
+                .into_iter()
+                .enumerate()
+            {
+                insert_usage_log(
+                    &conn,
+                    &format!("review-{index}"),
+                    "codex",
+                    "_codex_session",
+                    "codex-auto-review",
+                    "codex_session",
+                    1,
+                    100,
+                    10,
+                    20,
+                    0,
+                    200,
+                    "0",
+                )?;
+                conn.execute(
+                    "UPDATE proxy_request_logs SET service_tier = ?1 WHERE request_id = ?2",
+                    params![tier, format!("review-{index}")],
+                )?;
+                conn.execute(
+                    "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model,
+                        service_tier, request_count, input_tokens, output_tokens, total_cost_usd)
+                     VALUES ('2026-01-01', 'codex', '_codex_session', 'codex-auto-review', ?1, 2, 80, 10, '0')",
+                    [tier.unwrap_or("")],
+                )?;
+            }
+        }
+        let before = db.get_model_stats(None, None, Some("codex"), None, None)?;
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].model, "codex-auto-review");
+        assert_eq!(before[0].service_tier, None);
+        assert_eq!(before[0].cost_multiplier.as_deref(), Some("1"));
+        assert_eq!(before[0].request_count, 12);
+        assert_eq!(before[0].total_tokens, 720);
+        assert_eq!(before[0].total_cost, "0.000000");
+        assert_eq!(db.rollup_and_prune(0)?, 4);
+        let after = db.get_model_stats(None, None, Some("codex"), None, None)?;
+        assert_eq!(
+            serde_json::to_value(&before).unwrap(),
+            serde_json::to_value(&after).unwrap()
+        );
+        assert_eq!(
+            db.get_provider_stats(None, None, Some("codex"), None, None)?[0].request_count,
+            12
+        );
+        Ok(())
+    }
 
     fn local_ts(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> i64 {
         match Local.with_ymd_and_hms(year, month, day, hour, minute, second) {

@@ -8,6 +8,7 @@ import {
 import { useRequestDetail } from "@/lib/query/usage";
 import { getFreshInputTokens, isUnpricedUsage } from "@/types/usage";
 import { RequestSpeed, RequestTime } from "./PerformanceCells";
+import { ServiceTierBadge } from "./ServiceTierBadge";
 
 interface RequestDetailPanelProps {
   requestId: string;
@@ -111,7 +112,16 @@ export function RequestDetailPanel({
                 <dt className="text-muted-foreground">
                   {t("usage.model", "模型")}
                 </dt>
-                <dd className="font-mono">{request.model}</dd>
+                <dd className="font-mono">
+                  {request.model}{" "}
+                  {request.dataSource === "codex_session" && (
+                    <ServiceTierBadge
+                      model={request.model}
+                      tier={request.serviceTier}
+                      multiplier={request.costMultiplier}
+                    />
+                  )}
+                </dd>
                 {request.requestModel &&
                   request.requestModel !== request.model && (
                     <>
@@ -273,8 +283,19 @@ export function RequestDetailPanel({
               <div
                 className={`col-span-2 ${request.costMultiplier && parseFloat(request.costMultiplier) !== 1 ? "" : "border-t"} pt-3`}
               >
-                <dt className="text-muted-foreground">
-                  {t("usage.totalCost", "总成本")}
+                <dt
+                  className="text-muted-foreground"
+                  title={
+                    request.dataSource === "codex_session"
+                      ? t("usage.planCostHint")
+                      : undefined
+                  }
+                >
+                  {t(
+                    request.dataSource === "codex_session"
+                      ? "usage.planCost"
+                      : "usage.totalCost",
+                  )}
                   {request.costMultiplier &&
                     parseFloat(request.costMultiplier) !== 1 && (
                       <span className="ml-1 text-xs">

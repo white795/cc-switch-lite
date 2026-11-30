@@ -51,8 +51,8 @@ export function ProviderStatsTable({
             <TableHead className="text-right">
               {t("usage.tokens", "Tokens")}
             </TableHead>
-            <TableHead className="text-right">
-              {t("usage.cost", "成本")}
+            <TableHead className="text-right" title={t("usage.planCostHint")}>
+              {t(appType === "codex" ? "usage.planCost" : "usage.cost")}
             </TableHead>
             <TableHead className="text-right">
               {t("usage.successRate", "成功率")}

@@ -10,6 +10,7 @@ import {
 import { useModelStats } from "@/lib/query/usage";
 import { fmtUsd } from "./format";
 import { SummaryValues } from "./PerformanceCells";
+import { ServiceTierBadge } from "./ServiceTierBadge";
 import type { UsageRangeSelection } from "@/types/usage";
 
 interface ModelStatsTableProps {
@@ -54,8 +55,8 @@ export function ModelStatsTable({
             <TableHead className="text-right">
               {t("usage.tokens", "Tokens")}
             </TableHead>
-            <TableHead className="text-right">
-              {t("usage.totalCost", "总成本")}
+            <TableHead className="text-right" title={t("usage.planCostHint")}>
+              {t(appType === "codex" ? "usage.planCost" : "usage.totalCost")}
             </TableHead>
             <TableHead className="text-right">
               {t("usage.avgCost", "平均成本")}
@@ -74,9 +75,18 @@ export function ModelStatsTable({
             </TableRow>
           ) : (
             stats?.map((stat) => (
-              <TableRow key={stat.model}>
+              <TableRow key={`${stat.model}:${stat.serviceTier ?? ""}`}>
                 <TableCell className="font-mono text-sm">
-                  {stat.model}
+                  <div className="flex items-center gap-2">
+                    <span>{stat.model}</span>
+                    {stat.serviceTier && (
+                      <ServiceTierBadge
+                        model={stat.model}
+                        tier={stat.serviceTier}
+                        multiplier={stat.costMultiplier}
+                      />
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className="text-xs">
                   {stat.performance?.length

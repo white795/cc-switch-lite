@@ -209,7 +209,7 @@ impl Database {
             duration_ms INTEGER, status_code INTEGER NOT NULL, error_message TEXT, session_id TEXT,
             provider_type TEXT, is_streaming INTEGER NOT NULL DEFAULT 0,
             cost_multiplier TEXT NOT NULL DEFAULT '1.0', created_at INTEGER NOT NULL,
-            data_source TEXT NOT NULL DEFAULT 'proxy'
+            data_source TEXT NOT NULL DEFAULT 'proxy', service_tier TEXT
         )", []).map_err(|e| AppError::Database(e.to_string()))?;
 
         conn.execute("CREATE INDEX IF NOT EXISTS idx_request_logs_provider ON proxy_request_logs(provider_id, app_type)", [])
@@ -283,6 +283,7 @@ impl Database {
                 model TEXT NOT NULL,
                 request_model TEXT NOT NULL DEFAULT '',
                 pricing_model TEXT NOT NULL DEFAULT '',
+                service_tier TEXT NOT NULL DEFAULT '',
                 request_count INTEGER NOT NULL DEFAULT 0,
                 success_count INTEGER NOT NULL DEFAULT 0,
                 input_tokens INTEGER NOT NULL DEFAULT 0,
@@ -292,7 +293,7 @@ impl Database {
                 input_token_semantics INTEGER NOT NULL DEFAULT 0,
                 total_cost_usd TEXT NOT NULL DEFAULT '0',
                 avg_latency_ms INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (date, app_type, provider_id, model, request_model, pricing_model)
+                PRIMARY KEY (date, app_type, provider_id, model, request_model, pricing_model, service_tier)
             )",
             [],
         )
@@ -563,6 +564,10 @@ impl Database {
                             }
                         }
                         Self::set_user_version(conn, 19)?;
+                    }
+                    19 => {
+                        Self::migrate_v19_to_v20(conn)?;
+                        Self::set_user_version(conn, 20)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -1590,6 +1595,50 @@ impl Database {
              ON session_usage_dedup(data_source, semantic_id, has_entry_id);",
         )
         .map_err(|error| AppError::Database(format!("创建会话用量去重账本失败: {error}")))
+    }
+
+    /// Preserve speed tiers in both request details and the rollup primary key.
+    fn migrate_v19_to_v20(conn: &Connection) -> Result<(), AppError> {
+        if Self::table_exists(conn, "proxy_request_logs")? {
+            Self::add_column_if_missing(conn, "proxy_request_logs", "service_tier", "TEXT")?;
+        }
+        if Self::table_exists(conn, "usage_daily_rollups")?
+            && !Self::has_column(conn, "usage_daily_rollups", "service_tier")?
+        {
+            conn.execute_batch(
+                "CREATE TABLE usage_daily_rollups_v20 (
+                    date TEXT NOT NULL,
+                    app_type TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    request_model TEXT NOT NULL DEFAULT '',
+                    pricing_model TEXT NOT NULL DEFAULT '',
+                    service_tier TEXT NOT NULL DEFAULT '',
+                    request_count INTEGER NOT NULL DEFAULT 0,
+                    success_count INTEGER NOT NULL DEFAULT 0,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+                    cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+                    input_token_semantics INTEGER NOT NULL DEFAULT 0,
+                    total_cost_usd TEXT NOT NULL DEFAULT '0',
+                    avg_latency_ms INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (date, app_type, provider_id, model, request_model, pricing_model, service_tier)
+                 );
+                 INSERT INTO usage_daily_rollups_v20 (
+                    date, app_type, provider_id, model, request_model, pricing_model,
+                    request_count, success_count, input_tokens, output_tokens,
+                    cache_read_tokens, cache_creation_tokens, input_token_semantics,
+                    total_cost_usd, avg_latency_ms
+                 ) SELECT date, app_type, provider_id, model, request_model, pricing_model,
+                    request_count, success_count, input_tokens, output_tokens,
+                    cache_read_tokens, cache_creation_tokens, input_token_semantics,
+                    total_cost_usd, avg_latency_ms FROM usage_daily_rollups;
+                 DROP TABLE usage_daily_rollups;
+                 ALTER TABLE usage_daily_rollups_v20 RENAME TO usage_daily_rollups;",
+            )?;
+        }
+        Ok(())
     }
 
     /// v17 -> v18: Claude 会话日志的字节游标列与尾部指纹列。
@@ -3626,13 +3675,10 @@ mod tests {
     #[test]
     fn migrate_v12_to_v13_adds_input_token_semantics_columns() -> Result<(), AppError> {
         let conn = Connection::open_in_memory()?;
-        conn.execute(
-            "CREATE TABLE proxy_request_logs (request_id TEXT PRIMARY KEY)",
-            [],
-        )?;
-        conn.execute(
-            "CREATE TABLE usage_daily_rollups (date TEXT PRIMARY KEY)",
-            [],
+        Database::create_tables_on_conn(&conn)?;
+        conn.execute_batch(
+            "ALTER TABLE proxy_request_logs DROP COLUMN input_token_semantics;
+             ALTER TABLE usage_daily_rollups DROP COLUMN input_token_semantics;",
         )?;
         Database::set_user_version(&conn, 12)?;
 
@@ -3657,6 +3703,96 @@ mod tests {
         )?;
         assert_eq!(log_default, 1);
 
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_v19_to_v20_preserves_usage_and_configuration() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        Database::create_tables_on_conn(&conn)?;
+        conn.execute_batch(
+            "ALTER TABLE proxy_request_logs DROP COLUMN service_tier;
+             DROP TABLE usage_daily_rollups;
+             CREATE TABLE usage_daily_rollups (
+                date TEXT NOT NULL, app_type TEXT NOT NULL, provider_id TEXT NOT NULL,
+                model TEXT NOT NULL, request_model TEXT NOT NULL DEFAULT '',
+                pricing_model TEXT NOT NULL DEFAULT '',
+                request_count INTEGER NOT NULL DEFAULT 0, success_count INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+                cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+                input_token_semantics INTEGER NOT NULL DEFAULT 0,
+                total_cost_usd TEXT NOT NULL DEFAULT '0', avg_latency_ms INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (date, app_type, provider_id, model, request_model, pricing_model)
+             );
+             INSERT INTO usage_daily_rollups VALUES
+                ('2026-10-01', 'codex', '_codex_session', 'gpt-6.2-sol', '', '',
+                 17, 16, 1000, 200, 100, 0, 1, '1.23456789', 123);
+             INSERT INTO proxy_request_logs
+                (request_id, provider_id, app_type, model, latency_ms, status_code, created_at,
+                 data_source, input_tokens, output_tokens, total_cost_usd)
+             VALUES ('kept', '_codex_session', 'codex', 'gpt-6.2-sol', 0, 200, 1,
+                     'codex_session', 123, 45, '0.12345678');
+             INSERT INTO providers (id, app_type, name, settings_config, is_current)
+             VALUES ('native', 'codex', 'Native', '{\"auth\":\"keep\"}', 1);
+             INSERT INTO session_log_sync (file_path, last_modified, last_line_offset, last_synced_at)
+             VALUES ('/fixture/rollout.jsonl', 123, 456, 789);",
+        )?;
+        Database::set_user_version(&conn, 19)?;
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        let log: (i64, i64, String, Option<String>) = conn.query_row(
+            "SELECT input_tokens, output_tokens, total_cost_usd, service_tier
+             FROM proxy_request_logs WHERE request_id = 'kept'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        assert_eq!(log, (123, 45, "0.12345678".into(), None));
+        let rollup: (i64, i64, i64, i64, i64, String, String) = conn.query_row(
+            "SELECT request_count, success_count, input_tokens, cache_read_tokens,
+                    input_token_semantics, total_cost_usd, service_tier FROM usage_daily_rollups",
+            [],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )?;
+        assert_eq!(
+            rollup,
+            (17, 16, 1000, 100, 1, "1.23456789".into(), "".into())
+        );
+        let config: (String, bool) = conn.query_row(
+            "SELECT settings_config, is_current FROM providers WHERE id = 'native'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        assert_eq!(config, ("{\"auth\":\"keep\"}".into(), true));
+        assert_eq!(
+            conn.query_row("SELECT last_line_offset FROM session_log_sync", [], |r| r
+                .get::<_, i64>(
+                0
+            ))?,
+            456
+        );
+        for tier in ["priority", "default"] {
+            conn.execute(
+                "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model, service_tier)
+                 VALUES ('2026-10-01', 'codex', '_codex_session', 'gpt-6.2-sol', ?1)",
+                [tier],
+            )?;
+        }
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |r| r
+                .get::<_, i64>(0))?,
+            3
+        );
         Ok(())
     }
 

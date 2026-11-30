@@ -454,12 +454,17 @@ impl Database {
                 log::warn!("Periodic stream_check_logs cleanup failed: {e}");
             }
         }
-        match self.rollup_and_prune(30) {
+        match crate::services::session_usage_codex::backfill_codex_service_tiers(
+            self,
+            &crate::codex_config::get_codex_config_dir(),
+        )
+        .and_then(|_| self.rollup_and_prune(30))
+        {
             Ok(deleted) => {
                 reclaimed_rows += deleted;
             }
             Err(e) => {
-                log::warn!("Periodic rollup_and_prune failed: {e}");
+                log::warn!("Periodic usage backfill/rollup failed: {e}");
             }
         }
         if reclaimed_rows > 0 {

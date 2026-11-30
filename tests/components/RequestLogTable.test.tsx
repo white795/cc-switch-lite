@@ -71,6 +71,70 @@ describe("RequestLogTable", () => {
     );
   });
 
+  it("shows Codex fast, standard and unknown modes without labeling other sources", () => {
+    const base = {
+      appType: "codex",
+      dataSource: "codex_session",
+      model: "gpt-test",
+      createdAt: 1,
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      totalCostUsd: "1.00",
+      costMultiplier: "1.0",
+      latencyMs: 0,
+    };
+    useRequestLogsMock.mockReturnValue({
+      data: {
+        data: [
+          {
+            ...base,
+            requestId: "fast",
+            serviceTier: "priority",
+            costMultiplier: "2.5",
+          },
+          { ...base, requestId: "standard", serviceTier: "default" },
+          { ...base, requestId: "unknown" },
+          { ...base, requestId: "proxy", dataSource: "proxy" },
+          {
+            ...base,
+            requestId: "claude",
+            appType: "claude",
+            dataSource: "session_log",
+          },
+          ...["priority", "default", "unknown"].map((serviceTier) => ({
+            ...base,
+            requestId: `review-${serviceTier}`,
+            model: "codex-auto-review",
+            serviceTier,
+            totalCostUsd: "0",
+          })),
+        ],
+        total: 8,
+      },
+      isLoading: false,
+    });
+    render(
+      <RequestLogTable
+        range={{ preset: "today" }}
+        rangeLabel="Today"
+        refreshIntervalMs={0}
+      />,
+    );
+    expect(screen.getByText("usage.serviceTier.fast")).toBeInTheDocument();
+    expect(screen.getByText("usage.serviceTier.standard")).toBeInTheDocument();
+    expect(screen.getByText("usage.serviceTier.unknown")).toHaveAttribute(
+      "title",
+      "usage.serviceTier.unknownHint",
+    );
+    expect(screen.getByTitle("usage.serviceTier.fastHint")).toHaveTextContent(
+      "×2.5",
+    );
+    expect(screen.getByTitle("usage.serviceTier.hint")).toBeInTheDocument();
+    expect(screen.getAllByText("codex-auto-review")).toHaveLength(3);
+  });
+
   it("distinguishes imported placeholder times from measured zeroes", () => {
     const session = {
       requestId: "missing",

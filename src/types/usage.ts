@@ -7,6 +7,8 @@ export interface TokenUsage {
   cacheCreationTokens: number;
 }
 
+export type CodexServiceTier = "priority" | "default" | "unknown";
+
 export interface RequestLog {
   requestId: string;
   providerId: string;
@@ -31,6 +33,7 @@ export interface RequestLog {
   firstTokenMs?: number;
   durationMs?: number;
   sessionTiming?: SessionTiming;
+  serviceTier?: CodexServiceTier;
   statusCode: number;
   errorMessage?: string;
   createdAt: number;
@@ -47,6 +50,7 @@ export interface SessionTiming {
 export interface PerformanceSummary {
   app: string;
   model: string;
+  serviceTier?: CodexServiceTier;
   medianFirstMs: number | null;
   firstSamples: number;
   tokensPerSecond: number | null;
@@ -140,6 +144,8 @@ export interface ProviderStats {
 
 export interface ModelStats {
   model: string;
+  serviceTier?: CodexServiceTier;
+  costMultiplier?: string;
   requestCount: number;
   totalTokens: number;
   totalCost: string;

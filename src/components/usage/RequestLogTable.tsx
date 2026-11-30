@@ -33,6 +33,7 @@ import {
   parseFiniteNumber,
 } from "./format";
 import { RequestSpeed, RequestTime } from "./PerformanceCells";
+import { ServiceTierBadge } from "./ServiceTierBadge";
 
 interface RequestLogTableProps {
   range: UsageRangeSelection;
@@ -171,7 +172,11 @@ export function RequestLogTable({
                     {t("usage.outputTokens")}
                   </TableHead>
                   <TableHead className="text-center whitespace-nowrap">
-                    {t("usage.totalCost")}
+                    {t(
+                      dashboardAppType === "codex"
+                        ? "usage.planCost"
+                        : "usage.totalCost",
+                    )}
                   </TableHead>
                   <TableHead className="text-center whitespace-nowrap">
                     {t("usage.timingInfo")}
@@ -235,6 +240,13 @@ export function RequestLogTable({
                               log.model
                             )}
                           </div>
+                          {log.dataSource === "codex_session" && (
+                            <ServiceTierBadge
+                              model={log.model}
+                              tier={log.serviceTier}
+                              multiplier={log.costMultiplier}
+                            />
+                          )}
                         </TableCell>
                         <TableCell className="text-center px-1.5">
                           {(() => {
@@ -276,6 +288,11 @@ export function RequestLogTable({
                         </TableCell>
                         <TableCell className="text-center px-1.5">
                           <div
+                            title={
+                              log.dataSource === "codex_session"
+                                ? t("usage.planCostHint")
+                                : undefined
+                            }
                             className={`font-medium tabular-nums ${
                               unpriced ? "text-muted-foreground" : ""
                             }`}
