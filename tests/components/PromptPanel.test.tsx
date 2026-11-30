@@ -58,10 +58,6 @@ vi.mock("@/hooks/usePromptActions", () => ({
   }),
 }));
 
-vi.mock("@/hooks/useTauriEvent", () => ({
-  useTauriEvent: vi.fn(),
-}));
-
 vi.mock("@/components/prompts/PromptFormPanel", () => ({
   default: ({
     editingId,

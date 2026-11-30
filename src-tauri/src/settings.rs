@@ -390,9 +390,6 @@ pub struct AppSettings {
     /// Whether to show the failover toggle independently on the main page
     #[serde(default)]
     pub enable_failover_toggle: bool,
-    /// Whether to show the project profile switcher on the main page header
-    #[serde(default = "default_show_profile_switcher")]
-    pub show_profile_switcher: bool,
     /// Keep Codex ChatGPT login material in auth.json when switching to third-party providers.
     /// Opt-in: defaults to false so third-party switches cleanly overwrite auth.json.
     #[serde(default)]
@@ -518,10 +515,6 @@ fn default_minimize_to_tray_on_close() -> bool {
     true
 }
 
-fn default_show_profile_switcher() -> bool {
-    true
-}
-
 fn default_session_auto_sync_enabled() -> bool {
     true
 }
@@ -542,7 +535,6 @@ impl Default for AppSettings {
             usage_dashboard_refresh_interval_ms: None,
             session_auto_sync_enabled: true,
             enable_failover_toggle: false,
-            show_profile_switcher: true,
             preserve_codex_official_auth_on_switch: false,
             unify_codex_session_history: false,
             unify_codex_migrate_existing: None,
@@ -1205,6 +1197,25 @@ pub fn update_s3_sync_status(status: WebDavSyncStatus) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use crate::app_config::AppType;
+
+    #[test]
+    fn legacy_project_switcher_setting_is_ignored() {
+        for show_profile_switcher in [true, false] {
+            let settings: AppSettings = serde_json::from_value(serde_json::json!({
+                "showProfileSwitcher": show_profile_switcher,
+                "language": "en",
+                "preserveCodexOfficialAuthOnSwitch": true,
+                "sessionAutoSyncEnabled": false
+            }))
+            .expect("load settings with removed project switcher");
+
+            let saved = serde_json::to_value(settings).expect("serialize settings");
+            assert!(saved.get("showProfileSwitcher").is_none());
+            assert_eq!(saved["language"], "en");
+            assert_eq!(saved["preserveCodexOfficialAuthOnSwitch"], true);
+            assert_eq!(saved["sessionAutoSyncEnabled"], false);
+        }
+    }
 
     #[test]
     fn visible_apps_old_settings_default_claude_desktop_and_agy_visible() {
