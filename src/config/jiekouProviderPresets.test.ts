@@ -10,8 +10,6 @@ import { getIcon, getIconMetadata } from "../icons/extracted";
 
 const allJieKouPresetGroups = [
   ["Claude Code", providerPresets],
-  ["Claude Desktop", claudeDesktopProviderPresets],
-  ["Codex", codexProviderPresets],
   ["OpenCode", opencodeProviderPresets],
   ["OpenClaw", openclawProviderPresets],
   ["Hermes", hermesProviderPresets],
@@ -62,46 +60,17 @@ describe("JieKou AI provider presets", () => {
     });
   });
 
-  it("configures Claude Desktop with the Anthropic endpoint", () => {
-    expect(findJieKouEntry(claudeDesktopProviderPresets)).toMatchObject({
-      ...brandDetails,
-      baseUrl: anthropicBaseUrl,
-      mode: "proxy",
-      apiFormat: "anthropic",
-      modelRoutes: [
-        {
-          routeId: "claude-fable-5",
-          upstreamModel: defaultModelId,
-          supports1m: true,
-        },
-      ],
-      endpointCandidates: [anthropicBaseUrl],
-    });
-  });
-
-  it("configures Codex for the Chat Completions translation path", () => {
-    const preset = findJieKouEntry(codexProviderPresets)!;
-    expect(preset).toMatchObject({
-      ...brandDetails,
-      auth: { OPENAI_API_KEY: "" },
-      endpointCandidates: [openAiBaseUrl],
-      apiFormat: "openai_chat",
-      modelCatalog: [
-        {
-          model: defaultModelId,
-          displayName: defaultModelName,
-          contextWindow: 1000000,
-          inputModalities: ["text", "image"],
-        },
-      ],
-    });
-    expect(preset.config).toContain(`model = "${defaultModelId}"`);
-    expect(preset.config).toContain(`base_url = "${openAiBaseUrl}"`);
-    expect(preset.config).toContain('wire_api = "responses"');
-    expect(`${openAiBaseUrl}/chat/completions`).toBe(
-      "https://api.jiekou.ai/openai/v1/chat/completions",
-    );
-  });
+  it.each([
+    ["Claude Desktop", claudeDesktopProviderPresets],
+    ["Codex", codexProviderPresets],
+  ] as const)(
+    "%s excludes the JieKou AI preset that requires local routing",
+    (_surface, entries) => {
+      expect(
+        entries.find((entry) => entry.name === "JieKou AI"),
+      ).toBeUndefined();
+    },
+  );
 
   it("configures OpenCode with the verified model limits", () => {
     const preset = findJieKouEntry(opencodeProviderPresets)!;

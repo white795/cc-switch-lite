@@ -9,11 +9,7 @@ import {
 } from "@/config/openclawProviderPresets";
 import { opencodeProviderPresets } from "@/config/opencodeProviderPresets";
 import { piProviderPresets } from "@/config/piProviderPresets";
-import {
-  extractCodexBaseUrl,
-  extractCodexModelName,
-  extractCodexWireApi,
-} from "@/utils/providerConfigUtils";
+import { extractCodexModelName } from "@/utils/providerConfigUtils";
 
 // 腾讯云 Token Plan（产品线 1300/1823 订阅套餐）国内 + 国际两站预设。
 // 与 TokenHub 按量 API 市场（1823 线，Hunyuan 预设的 /v1 端点）是两条
@@ -218,65 +214,18 @@ describe("Tencent Token Plan provider presets", () => {
       });
     });
 
-    it(`uses its documented Anthropic endpoint for ${product.name} in Claude Desktop`, () => {
+    it(`excludes the routing-dependent ${product.name} preset in Claude Desktop`, () => {
       const preset = claudeDesktopProviderPresets.find(
         (item) => item.name === product.name,
       );
-
-      expect(preset).toBeDefined();
-      expect(preset).toMatchObject({
-        websiteUrl:
-          product.site === "domestic" ? DOMESTIC_WEBSITE_URL : INTL_WEBSITE_URL,
-        apiKeyUrl: product.apiKeyUrl,
-        category: "cn_official",
-        baseUrl: product.anthropicBaseUrl,
-        mode: "proxy",
-        apiFormat: "anthropic",
-        endpointCandidates: product.anthropicCandidates,
-        icon: "tencent",
-      });
-      expect(preset?.modelRoutes).toEqual([
-        expect.objectContaining({
-          routeId: "claude-sonnet-5",
-          upstreamModel: product.model,
-        }),
-      ]);
+      expect(preset).toBeUndefined();
     });
 
-    it(`uses Chat Completions through local routing for ${product.name} in Codex`, () => {
+    it(`excludes the routing-dependent ${product.name} preset in Codex`, () => {
       const preset = codexProviderPresets.find(
         (item) => item.name === product.name,
       );
-
-      expect(preset).toBeDefined();
-      expect(preset).toMatchObject({
-        websiteUrl:
-          product.site === "domestic" ? DOMESTIC_WEBSITE_URL : INTL_WEBSITE_URL,
-        apiKeyUrl: product.apiKeyUrl,
-        category: "cn_official",
-        apiFormat: "openai_chat",
-        endpointCandidates: product.openaiCandidates,
-        auth: { OPENAI_API_KEY: "" },
-        icon: "tencent",
-      });
-      expect(extractCodexBaseUrl(preset?.config)).toBe(product.openaiBaseUrl);
-      expect(extractCodexModelName(preset?.config)).toBe(product.model);
-      expect(extractCodexWireApi(preset?.config)).toBe("responses");
-      expect(preset?.config).toContain(
-        `name = "${product.configProviderName}"`,
-      );
-      expect(preset?.modelCatalog?.map((entry) => entry.model)).toEqual(
-        product.catalogModels,
-      );
-      // thinking 参数与 reasoning_effort 在 /plan 端点真 Key 实测生效/容忍
-      // （2026-08-31）；档位值域由各模型 reasoningLevels 限定为实测安全集
-      expect(preset?.codexChatReasoning).toEqual({
-        supportsThinking: true,
-        supportsEffort: true,
-        thinkingParam: "thinking",
-        effortParam: "reasoning_effort",
-        outputFormat: "reasoning_content",
-      });
+      expect(preset).toBeUndefined();
     });
 
     it(`uses the OpenAI-compatible endpoint for ${product.name} in OpenCode`, () => {
@@ -409,9 +358,8 @@ describe("Tencent Token Plan provider presets", () => {
     // tokenhub-intl.tencentmaas.com、国际广州 tokenhub.tencentcloudmaas.com）
     // 属同一站点，不算泄漏——所以按域名族判站点而非按 intl 前缀判
     for (const product of products) {
-      const preset = codexProviderPresets.find(
-        (item) => item.name === product.name,
-      );
+      const preset = providerPresets.find((item) => item.name === product.name);
+      expect(preset).toBeDefined();
       const candidates = preset?.endpointCandidates ?? [];
       const hasIntlSite = candidates.some((url) =>
         url.includes("tencentcloudmaas.com"),
@@ -431,84 +379,35 @@ describe("Tencent Token Plan provider presets", () => {
     }
   });
 
-  it("keeps enterprise pro and lite separated", () => {
-    const proPreset = codexProviderPresets.find(
+  it("keeps enterprise pro and lite separated in OpenCode", () => {
+    const proPreset = opencodeProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Pro",
     );
-    const litePreset = codexProviderPresets.find(
+    const litePreset = opencodeProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Lite",
     );
-
     expect(proPreset).toBeDefined();
     expect(litePreset).toBeDefined();
-    expect(proPreset?.modelCatalog?.map((entry) => entry.model)).toContain(
-      "glm-5.3",
-    );
-    expect(litePreset?.modelCatalog?.map((entry) => entry.model)).toEqual([
-      "auto",
-    ]);
+    expect(Object.keys(proPreset!.settingsConfig.models)).toContain("glm-5.3");
+    expect(Object.keys(litePreset!.settingsConfig.models)).toEqual(["auto"]);
   });
 
-  it("gives intl personal plan auto routing id instead of domestic tc-code-latest", () => {
-    const domestic = codexProviderPresets.find(
+  it("keeps the domestic and intl personal plan model IDs in OpenCode", () => {
+    const domestic = opencodeProviderPresets.find(
       (item) => item.name === "Tencent Token Plan",
     );
-    const intl = codexProviderPresets.find(
+    const intl = opencodeProviderPresets.find(
       (item) => item.name === "Tencent Token Plan (Intl)",
     );
-
-    expect(domestic?.modelCatalog?.map((e) => e.model)).toContain(
+    expect(domestic).toBeDefined();
+    expect(intl).toBeDefined();
+    expect(Object.keys(domestic!.settingsConfig.models)).toContain(
       "tc-code-latest",
     );
-    expect(intl?.modelCatalog?.map((e) => e.model)).not.toContain(
+    expect(Object.keys(intl!.settingsConfig.models)).not.toContain(
       "tc-code-latest",
     );
-    expect(intl?.modelCatalog?.map((e) => e.model)).toContain("auto");
-  });
-
-  it("declares real-key-verified reasoning levels per model", () => {
-    // 全部真 Key 实测（2026-08-31）：
-    // - glm-5.3 始终思考且档位严格枚举 low/high/max（medium/xhigh 会 400）
-    // - kimi-k2.7-code(-highspeed) 仅接受 thinking:enabled
-    // - minimax-m2.7 与国内 auto 关思考被静默忽略 → 不列 none
-    // - 其余模型 thinking 开关真实生效 → 两态 none/high
-    // - minimax-m2.5 官方已除名且平台计划下线（2026-09-07 从全部 app 移除），不再断言
-    const epro = codexProviderPresets.find(
-      (item) => item.name === "Tencent Token Plan Enterprise Pro",
-    );
-    const levels = (name: string) =>
-      epro?.modelCatalog?.find((m) => m.model === name)?.reasoningLevels;
-
-    expect(levels("glm-5.3")).toEqual(["low", "high", "max"]);
-    expect(levels("kimi-k2.7-code")).toEqual(["high"]);
-    expect(levels("kimi-k2.7-code-highspeed")).toEqual(["high"]);
-    expect(levels("minimax-m2.7")).toEqual(["high"]);
-    expect(levels("auto")).toEqual(["high"]); // 国内 auto 忽略关思考
-    expect(levels("glm-5.2")).toEqual(["none", "high"]);
-    expect(levels("kimi-k2.6")).toEqual(["none", "high"]);
-    expect(levels("minimax-m3")).toEqual(["none", "high"]);
-    expect(levels("deepseek-v4-pro-202606")).toEqual(["none", "high"]);
-
-    // 国际站 auto 尊重关思考（与国内 auto 行为不同）
-    const intlEpro = codexProviderPresets.find(
-      (item) => item.name === "Tencent Token Plan Enterprise Pro (Intl)",
-    );
-    expect(
-      intlEpro?.modelCatalog?.find((m) => m.model === "auto")?.reasoningLevels,
-    ).toEqual(["none", "high"]);
-
-    // 个人版：tc-code-latest 两态；minimax 双款关不掉
-    const personal = codexProviderPresets.find(
-      (item) => item.name === "Tencent Token Plan",
-    );
-    expect(
-      personal?.modelCatalog?.find((m) => m.model === "tc-code-latest")
-        ?.reasoningLevels,
-    ).toEqual(["none", "high"]);
-    expect(
-      personal?.modelCatalog?.find((m) => m.model === "minimax-m2.7")
-        ?.reasoningLevels,
-    ).toEqual(["high"]);
+    expect(Object.keys(intl!.settingsConfig.models)).toContain("auto");
   });
 
   it("overrides modelsUrl only on the domestic personal plan preset", () => {
@@ -532,35 +431,16 @@ describe("Tencent Token Plan provider presets", () => {
     }
   });
 
-  it("declares the official 196608 context window on every Auto routing row", () => {
-    // Auto 是路由别名，平台模型列表无其窗口；唯一官方口径=OpenClaw 接入页
-    //（1823/130062、1300/81503）的 196608。不声明则后端回落 config.toml
-    // 默认 128K，六个预设的默认模型全部窗口折半
+  it("declares the official 196608 context window for Token Plan defaults in OpenClaw", () => {
     for (const product of products) {
-      const preset = codexProviderPresets.find(
+      const preset = openclawProviderPresets.find(
         (item) => item.name === product.name,
       );
-      const row = preset?.modelCatalog?.find(
-        (entry) => entry.model === product.model,
+      const row = preset?.settingsConfig.models?.find(
+        (entry) => entry.id === product.model,
       );
       expect(row, `${product.name} default model row`).toBeDefined();
       expect(row?.contextWindow).toBe(196608);
-    }
-  });
-
-  it("keeps glm-5.3 off the max-effort default", () => {
-    // glm-5.3 严格枚举 low/high/max 不含模板默认 medium → 回落最高档 max
-    //（最慢最耗额度）；显式 high 兜底（真 Key 实测无厂商默认值证据）
-    for (const name of [
-      "Tencent Token Plan Enterprise Pro",
-      "Tencent Token Plan Enterprise Pro (Intl)",
-    ]) {
-      const preset = codexProviderPresets.find((item) => item.name === name);
-      const row = preset?.modelCatalog?.find(
-        (entry) => entry.model === "glm-5.3",
-      );
-      expect(row?.reasoningLevels).toEqual(["low", "high", "max"]);
-      expect(row?.defaultReasoningLevel).toBe("high");
     }
   });
 

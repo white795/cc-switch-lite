@@ -41,20 +41,10 @@ describe("Longcat provider presets", () => {
     });
   });
 
-  it("uses the official LongCat 2.0 model for Claude Desktop routes", () => {
-    const preset = findLongcatPreset(claudeDesktopProviderPresets);
-
+  it("excludes the Claude Desktop Longcat preset that requires local routing", () => {
     expect(
-      preset.modelRoutes?.map((route) => ({
-        upstreamModel: route.upstreamModel,
-        labelOverride: route.labelOverride,
-      })),
-    ).toEqual([
-      {
-        upstreamModel: LONGCAT_MODEL,
-        labelOverride: LONGCAT_MODEL,
-      },
-    ]);
+      claudeDesktopProviderPresets.find((preset) => preset.name === "Longcat"),
+    ).toBeUndefined();
   });
 
   it("uses the official LongCat 2.0 model for Hermes", () => {
@@ -134,7 +124,6 @@ describe("Longcat provider presets", () => {
   it("does not keep retired or preview Longcat model names", () => {
     const longcatPresets = [
       findLongcatPreset(providerPresets),
-      findLongcatPreset(claudeDesktopProviderPresets),
       findLongcatPreset(hermesProviderPresets),
       findLongcatPreset(opencodeProviderPresets),
       findLongcatPreset(openclawProviderPresets),

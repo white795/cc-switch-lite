@@ -9,8 +9,8 @@ import {
 } from "@/config/openclawProviderPresets";
 
 // 千帆 Token Plan 个人版（2026-07-13 起替代 Coding Plan 发售；存量 Coding
-// Plan 可用至到期，旧预设保留并存）。Codex 侧口径由 codexChatProviderPresets
-// 与 codexReasoningLevelPresets 两个测试锁定，此处覆盖其余五应用。
+// Plan 可用至到期，旧预设保留并存）。Lite 不提供依赖本地路由的
+// Codex / Claude Desktop 预设；其他客户端仍可原生接入。
 const PRESET_NAME = "Baidu Qianfan Token Plan";
 const OPENAI_BASE = "https://qianfan.baidubce.com/v2/tokenplan/personal";
 const ANTHROPIC_BASE =
@@ -43,14 +43,11 @@ describe("Baidu Qianfan Token Plan presets", () => {
     }
   });
 
-  it("Claude Desktop preset proxies the Anthropic-compatible endpoint", () => {
+  it("excludes the routing-dependent Claude Desktop preset", () => {
     const preset = claudeDesktopProviderPresets.find(
       (item) => item.name === PRESET_NAME,
     );
-    expect(preset).toBeDefined();
-    expect(preset?.baseUrl).toBe(ANTHROPIC_BASE);
-    expect(preset?.mode).toBe("proxy");
-    expect(preset?.apiFormat).toBe("anthropic");
+    expect(preset).toBeUndefined();
   });
 
   it("OpenCode preset carries the full Token Plan lineup", () => {

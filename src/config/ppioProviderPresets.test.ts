@@ -11,8 +11,6 @@ import { getIcon, getIconMetadata } from "../icons/extracted";
 
 const ppioPresetCollections = [
   ["Claude Code", providerPresets],
-  ["Claude Desktop", claudeDesktopProviderPresets],
-  ["Codex", codexProviderPresets],
   ["OpenCode", opencodeProviderPresets],
   ["OpenClaw", openclawProviderPresets],
   ["Hermes", hermesProviderPresets],
@@ -68,51 +66,15 @@ describe("PPIO provider presets", () => {
     });
   });
 
-  it("configures Claude Desktop with the native Anthropic endpoint", () => {
-    expect(getPpioPreset(claudeDesktopProviderPresets)).toMatchObject({
-      ...ppioBrandFields,
-      baseUrl: ppioAnthropicEndpoint,
-      mode: "proxy",
-      apiFormat: "anthropic",
-      modelRoutes: [
-        {
-          routeId: "claude-sonnet-5",
-          upstreamModel: ppioModelId,
-          labelOverride: ppioModelId,
-          supports1m: true,
-        },
-      ],
-      endpointCandidates: [ppioAnthropicEndpoint],
-    });
-  });
-
-  it("configures Codex for OpenAI Chat translation and reasoning", () => {
-    const codex = getPpioPreset(codexProviderPresets)!;
-    expect(codex).toMatchObject({
-      ...ppioBrandFields,
-      auth: { OPENAI_API_KEY: "" },
-      endpointCandidates: [ppioOpenAiEndpoint],
-      apiFormat: "openai_chat",
-      modelCatalog: [
-        {
-          model: ppioModelId,
-          displayName: ppioModelName,
-          contextWindow: 1048576,
-          inputModalities: ["text"],
-        },
-      ],
-      codexChatReasoning: {
-        supportsThinking: true,
-        supportsEffort: false,
-        thinkingParam: "thinking",
-        effortParam: "none",
-        outputFormat: "reasoning_content",
-      },
-    });
-    expect(codex.config).toContain(`model = "${ppioModelId}"`);
-    expect(codex.config).toContain(`base_url = "${ppioOpenAiEndpoint}"`);
-    expect(codex.config).toContain('wire_api = "responses"');
-  });
+  it.each([
+    ["Claude Desktop", claudeDesktopProviderPresets],
+    ["Codex", codexProviderPresets],
+  ] as const)(
+    "%s excludes the PPIO preset that requires local routing",
+    (_name, presets) => {
+      expect(presets.find((preset) => preset.name === "PPIO")).toBeUndefined();
+    },
+  );
 
   it("configures OpenCode with a versioned OpenAI-compatible base", () => {
     const opencode = getPpioPreset(opencodeProviderPresets)!;
