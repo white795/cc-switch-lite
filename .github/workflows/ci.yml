@@ -161,7 +161,7 @@ jobs:
         env:
           APP_VERSION: ${{ needs.frontend.outputs.version }}
         run: |
-          lipo -verify_arch arm64 src-tauri/target/aarch64-apple-darwin/release/cc-switch
+          lipo "src-tauri/target/aarch64-apple-darwin/release/cc-switch" -verify_arch arm64
           codesign --verify --deep --strict "src-tauri/target/aarch64-apple-darwin/release/bundle/macos/CC Switch Lite.app"
           mkdir -p release-assets
           cp src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg "release-assets/CC-Switch-Lite-v$APP_VERSION-macOS-arm64.dmg"
