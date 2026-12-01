@@ -54,6 +54,7 @@ export const useProvidersQuery = (
 ): UseQueryResult<ProvidersQueryData> => {
   return useQuery({
     queryKey: ["providers", appId],
+    enabled: appId !== "agy",
     placeholderData: keepPreviousData,
     queryFn: async () => {
       let providers: Record<string, Provider> = {};

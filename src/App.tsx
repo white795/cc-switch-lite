@@ -66,6 +66,7 @@ import {
 } from "@/lib/platform";
 import { AppSwitcher } from "@/components/AppSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { ProviderIcon } from "@/components/ProviderIcon";
 import { AddProviderDialog } from "@/components/providers/AddProviderDialog";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -257,10 +258,6 @@ function App() {
   );
 
   const selectConfigApp = (app: HomeAppId) => {
-    if (app === "agy") {
-      setCurrentView("sessions");
-      return;
-    }
     setActiveApp(app);
   };
 
@@ -714,7 +711,7 @@ function App() {
   useEffect(() => {
     const checkEnvOnSwitch = async () => {
       try {
-        if (activeApp === "mcode") return;
+        if (activeApp === "mcode" || activeApp === "agy") return;
         const conflicts = await checkEnvConflicts(activeApp);
 
         if (conflicts.length > 0) {
@@ -1152,6 +1149,7 @@ function App() {
 
   const renderConfigActions = () => {
     if (currentView === "providers") {
+      if (activeApp === "agy") return null;
       return (
         <div className="flex shrink-0 items-center gap-1.5">
           {activeApp === "hermes" && (
@@ -1396,6 +1394,24 @@ function App() {
       case "openclawAgents":
         return <AgentsDefaultsPanel />;
       default:
+        if (activeApp === "agy") {
+          return (
+            <section className="mx-6 flex items-start gap-4 rounded-lg border border-border-default bg-card p-5">
+              <ProviderIcon icon="antigravity" name="Antigravity" size={36} />
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold">Gemini Official</h2>
+                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                    {t("agy.officialSubscription")}
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {t("agy.nativeLoginDescription")}
+                </p>
+              </div>
+            </section>
+          );
+        }
         return (
           <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
             <div
@@ -1515,7 +1531,7 @@ function App() {
           exit={{ opacity: 0 }}
           transition={VIEW_TRANSITION}
         >
-          <SessionManagerPage appId="all" />
+          <SessionManagerPage appId="all" visibleApps={visibleApps} />
         </motion.div>
       );
     }
@@ -1844,24 +1860,28 @@ function App() {
         <AnimatePresence mode="wait">{renderContent()}</AnimatePresence>
       </main>
 
-      <AddProviderDialog
-        open={isAddOpen}
-        onOpenChange={setIsAddOpen}
-        appId={activeApp}
-        onSubmit={addProvider}
-      />
+      {activeApp !== "agy" && (
+        <>
+          <AddProviderDialog
+            open={isAddOpen}
+            onOpenChange={setIsAddOpen}
+            appId={activeApp}
+            onSubmit={addProvider}
+          />
 
-      <EditProviderDialog
-        open={Boolean(editingProvider)}
-        provider={effectiveEditingProvider}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEditingProvider(null);
-          }
-        }}
-        onSubmit={handleEditProvider}
-        appId={activeApp}
-      />
+          <EditProviderDialog
+            open={Boolean(editingProvider)}
+            provider={effectiveEditingProvider}
+            onOpenChange={(open) => {
+              if (!open) {
+                setEditingProvider(null);
+              }
+            }}
+            onSubmit={handleEditProvider}
+            appId={activeApp}
+          />
+        </>
+      )}
 
       {effectiveUsageProvider && (
         <UsageScriptModal

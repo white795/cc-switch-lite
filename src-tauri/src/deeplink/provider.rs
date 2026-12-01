@@ -145,6 +145,7 @@ pub(crate) fn build_provider_from_request(
     request: &DeepLinkImportRequest,
 ) -> Result<Provider, AppError> {
     let settings_config = match app_type {
+        AppType::Agy => return Err(crate::agy_config::provider_unsupported()),
         AppType::Claude | AppType::ClaudeDesktop => build_claude_settings(request),
         AppType::Codex => build_codex_settings(request),
         AppType::Gemini => build_gemini_settings(request),

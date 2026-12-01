@@ -218,6 +218,7 @@ impl Provider {
                 str_at(settings.get("apiKey")),
             ),
             // Pi custom providers use the native models.json field names.
+            AppType::Agy => (String::new(), String::new()),
             AppType::Pi => (
                 crate::pi_config::provider_base_url(settings).unwrap_or_default(),
                 str_at(settings.get("apiKey")),

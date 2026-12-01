@@ -506,6 +506,7 @@ export interface McpServerSpec {
 
 // v3.7.0: MCP 服务器应用启用状态
 export interface McpApps {
+  agy?: boolean;
   mcode?: boolean;
   claude: boolean;
   "claude-desktop"?: boolean;

@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "公式サブスクリプション",
+    "nativeLoginDescription": "Antigravity の Google ログインを使用します。アカウントとサブスクリプションは Antigravity で管理します。"
+  },
   "performance": {
     "timeAndFirst": "所要時間 / 初回トークン",
     "turn": "ターン",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "現在の Codex ディレクトリに復元可能な移行バックアップはありません",
     "unifyCodexHistoryRestoreSkippedToggleOn": "統一セッション履歴が再度有効化されたため、復元をスキップしました",
     "appVisibility": {
-      "title": "ホームページ表示",
-      "description": "ホームページに表示するアプリを選択",
+      "title": "アプリの表示",
+      "description": "設定欄とセッション・使用統計のフィルターに表示するアプリを選択します。設定可能なアプリを1つ以上有効にしてください。非表示にしてもスキャンは停止せず、「すべて」の履歴にも含まれます。",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",

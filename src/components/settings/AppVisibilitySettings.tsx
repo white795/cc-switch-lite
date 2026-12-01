@@ -4,7 +4,11 @@ import { cn } from "@/lib/utils";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import type { SettingsFormState } from "@/hooks/useSettings";
 import type { VisibleApps } from "@/types";
-import { DEFAULT_VISIBLE_APPS, type HomeAppId } from "@/config/appConfig";
+import {
+  CONFIG_APP_IDS,
+  DEFAULT_VISIBLE_APPS,
+  type HomeAppId,
+} from "@/config/appConfig";
 
 interface AppVisibilitySettingsProps {
   settings: SettingsFormState;
@@ -43,13 +47,13 @@ export function AppVisibilitySettings({
     ...settings.visibleApps,
   };
 
-  // Count how many apps are currently visible
-  const visibleCount = APP_CONFIG.filter((app) => visibleApps[app.id]).length;
+  const visibleConfigCount = CONFIG_APP_IDS.filter(
+    (appId) => visibleApps[appId],
+  ).length;
 
   const handleToggle = (appId: HomeAppId) => {
     const isCurrentlyVisible = visibleApps[appId];
-    // Prevent disabling the last visible app
-    if (isCurrentlyVisible && visibleCount <= 1) return;
+    if (isCurrentlyVisible && visibleConfigCount <= 1) return;
 
     onChange({
       visibleApps: {
@@ -72,8 +76,7 @@ export function AppVisibilitySettings({
       <div className="flex flex-wrap gap-1 rounded-md border border-border-default bg-background p-1">
         {APP_CONFIG.map((app) => {
           const isVisible = visibleApps[app.id];
-          // Disable button if this is the last visible app
-          const isDisabled = isVisible && visibleCount <= 1;
+          const isDisabled = isVisible && visibleConfigCount <= 1;
 
           return (
             <AppButton
@@ -114,6 +117,7 @@ function AppButton({
     <Button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       disabled={disabled}
       size="sm"
       variant={active ? "default" : "ghost"}

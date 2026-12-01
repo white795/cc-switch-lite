@@ -51,6 +51,7 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { usageApi } from "@/lib/api/usage";
 import { toast } from "sonner";
+import type { VisibleApps } from "@/types";
 
 const APP_FILTER_OPTIONS: AppTypeFilter[] = ["all", ...KNOWN_APP_TYPES];
 
@@ -87,6 +88,7 @@ const decodeOptionValue = (value: string) =>
 
 interface UsageDashboardProps {
   initialApp?: AppTypeFilter;
+  visibleApps?: VisibleApps;
   refreshIntervalMs?: number;
   onRefreshIntervalChange?: (next: number) => Promise<boolean> | boolean | void;
   sessionAutoSyncEnabled?: boolean;
@@ -97,6 +99,7 @@ interface UsageDashboardProps {
 
 export function UsageDashboard({
   initialApp = "all",
+  visibleApps,
   refreshIntervalMs: savedRefreshIntervalMs,
   onRefreshIntervalChange,
   sessionAutoSyncEnabled = true,
@@ -120,6 +123,14 @@ export function UsageDashboard({
   useEffect(() => {
     setRefreshIntervalMs(normalizeRefreshInterval(savedRefreshIntervalMs));
   }, [savedRefreshIntervalMs]);
+
+  useEffect(() => {
+    if (appType !== "all" && visibleApps?.[appType] === false) {
+      setAppType("all");
+      setProviderName(undefined);
+      setModel(undefined);
+    }
+  }, [appType, visibleApps]);
 
   // 切应用时清掉下游筛选，避免留下一个在新范围内查无数据的"幽灵"组合；
   // 切 Provider 同理清掉模型（模型选项随 Provider 级联）。
@@ -294,7 +305,9 @@ export function UsageDashboard({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-1 bg-muted/30 rounded-lg border border-border/50">
-            {APP_FILTER_OPTIONS.map((type) => {
+            {APP_FILTER_OPTIONS.filter(
+              (type) => type === "all" || visibleApps?.[type] !== false,
+            ).map((type) => {
               const label = t(`usage.appFilter.${type}`);
               return (
                 <button

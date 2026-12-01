@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "官方订阅",
+    "nativeLoginDescription": "使用 Antigravity 自身的 Google 官方登录，账号与订阅由 Antigravity 管理。"
+  },
   "performance": {
     "timeAndFirst": "用时 / 首字",
     "turn": "整轮",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "当前 Codex 目录没有可恢复的迁移备份",
     "unifyCodexHistoryRestoreSkippedToggleOn": "统一会话历史开关已重新开启，已跳过还原",
     "appVisibility": {
-      "title": "主页面显示",
-      "description": "选择在主页面显示的应用",
+      "title": "应用显示",
+      "description": "选择配置栏及会话、统计筛选中的应用，至少保留一个配置应用。隐藏不会停止扫描，也不会从“全部”中排除历史数据。",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",

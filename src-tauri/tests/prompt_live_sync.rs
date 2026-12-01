@@ -14,6 +14,7 @@ fn prompt_list_refreshes_external_edits_without_changing_inactive_templates() {
     for (app, relative_path) in [
         (AppType::Claude, ".claude/CLAUDE.md"),
         (AppType::Codex, ".codex/AGENTS.md"),
+        (AppType::Agy, ".gemini/config/AGENTS.md"),
     ] {
         let active = Prompt {
             id: "active".into(),

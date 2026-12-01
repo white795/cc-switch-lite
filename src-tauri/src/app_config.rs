@@ -8,6 +8,8 @@ use crate::services::skill::SkillStore;
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct McpApps {
     #[serde(default)]
+    pub agy: bool,
+    #[serde(default)]
     pub mcode: bool,
     #[serde(default)]
     pub claude: bool,
@@ -30,6 +32,7 @@ impl McpApps {
             AppType::Claude => self.claude,
             AppType::Codex => self.codex,
             AppType::Gemini => self.gemini,
+            AppType::Agy => self.agy,
             AppType::GrokBuild => self.grokbuild,
             AppType::OpenCode => self.opencode,
             AppType::OpenClaw => false, // OpenClaw doesn't support MCP
@@ -46,6 +49,7 @@ impl McpApps {
             AppType::Claude => self.claude = enabled,
             AppType::Codex => self.codex = enabled,
             AppType::Gemini => self.gemini = enabled,
+            AppType::Agy => self.agy = enabled,
             AppType::GrokBuild => self.grokbuild = enabled,
             AppType::OpenCode => self.opencode = enabled,
             AppType::OpenClaw => {} // OpenClaw doesn't support MCP, ignore
@@ -68,6 +72,9 @@ impl McpApps {
         if self.gemini {
             apps.push(AppType::Gemini);
         }
+        if self.agy {
+            apps.push(AppType::Agy);
+        }
         if self.grokbuild {
             apps.push(AppType::GrokBuild);
         }
@@ -88,6 +95,7 @@ impl McpApps {
         !self.claude
             && !self.codex
             && !self.gemini
+            && !self.agy
             && !self.grokbuild
             && !self.opencode
             && !self.hermes
@@ -98,6 +106,8 @@ impl McpApps {
 /// Skill 应用启用状态（标记 Skill 应用到哪些客户端）
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct SkillApps {
+    #[serde(default)]
+    pub agy: bool,
     #[serde(default)]
     pub mcode: bool,
     #[serde(default)]
@@ -123,6 +133,7 @@ impl SkillApps {
             AppType::Claude => self.claude,
             AppType::Codex => self.codex,
             AppType::Gemini => self.gemini,
+            AppType::Agy => self.agy,
             AppType::GrokBuild => self.grokbuild,
             AppType::OpenCode => self.opencode,
             AppType::Hermes => self.hermes,
@@ -139,6 +150,7 @@ impl SkillApps {
             AppType::Claude => self.claude = enabled,
             AppType::Codex => self.codex = enabled,
             AppType::Gemini => self.gemini = enabled,
+            AppType::Agy => self.agy = enabled,
             AppType::GrokBuild => self.grokbuild = enabled,
             AppType::OpenCode => self.opencode = enabled,
             AppType::Hermes => self.hermes = enabled,
@@ -160,6 +172,9 @@ impl SkillApps {
         }
         if self.gemini {
             apps.push(AppType::Gemini);
+        }
+        if self.agy {
+            apps.push(AppType::Agy);
         }
         if self.grokbuild {
             apps.push(AppType::GrokBuild);
@@ -184,6 +199,7 @@ impl SkillApps {
         !self.claude
             && !self.codex
             && !self.gemini
+            && !self.agy
             && !self.grokbuild
             && !self.opencode
             && !self.hermes
@@ -403,6 +419,7 @@ pub enum AppType {
     ClaudeDesktop,
     Codex,
     Gemini,
+    Agy,
     GrokBuild,
     OpenCode,
     OpenClaw,
@@ -418,6 +435,7 @@ impl AppType {
             AppType::ClaudeDesktop => "claude-desktop",
             AppType::Codex => "codex",
             AppType::Gemini => "gemini",
+            AppType::Agy => "agy",
             AppType::GrokBuild => "grokbuild",
             AppType::OpenCode => "opencode",
             AppType::OpenClaw => "openclaw",
@@ -453,6 +471,7 @@ impl AppType {
             AppType::ClaudeDesktop,
             AppType::Codex,
             AppType::Gemini,
+            AppType::Agy,
             AppType::GrokBuild,
             AppType::OpenCode,
             AppType::OpenClaw,
@@ -474,6 +493,7 @@ impl FromStr for AppType {
             "claude-desktop" | "claude_desktop" | "claudedesktop" => Ok(AppType::ClaudeDesktop),
             "codex" => Ok(AppType::Codex),
             "gemini" => Ok(AppType::Gemini),
+            "agy" | "antigravity" | "antigravity-cli" => Ok(AppType::Agy),
             "grokbuild" | "grok-build" | "grok_build" | "grok" => Ok(AppType::GrokBuild),
             "opencode" => Ok(AppType::OpenCode),
             "openclaw" => Ok(AppType::OpenClaw),
@@ -482,8 +502,8 @@ impl FromStr for AppType {
             "mcode" => Ok(AppType::Mcode),
             other => Err(AppError::localized(
                 "unsupported_app",
-                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi。"),
-                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi."),
+                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, agy, grokbuild, opencode, openclaw, hermes, pi, mcode。"),
+                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, agy, grokbuild, opencode, openclaw, hermes, pi, mcode."),
             )),
         }
     }
@@ -523,7 +543,7 @@ impl CommonConfigSnippets {
             AppType::OpenCode => self.opencode.as_ref(),
             AppType::OpenClaw => self.openclaw.as_ref(),
             AppType::Hermes => self.hermes.as_ref(),
-            AppType::Pi | AppType::Mcode => None,
+            AppType::Pi | AppType::Mcode | AppType::Agy => None,
         }
     }
 
@@ -538,7 +558,7 @@ impl CommonConfigSnippets {
             AppType::OpenCode => self.opencode = snippet,
             AppType::OpenClaw => self.openclaw = snippet,
             AppType::Hermes => self.hermes = snippet,
-            AppType::Pi | AppType::Mcode => {}
+            AppType::Pi | AppType::Mcode | AppType::Agy => {}
         }
     }
 }
@@ -864,7 +884,7 @@ impl MultiAppConfig {
             AppType::Hermes => &mut config.prompts.hermes.prompts,
             // Pi was added after prompts moved to SQLite. Keeping it out of
             // this legacy config avoids a second, unused prompt state.
-            AppType::Pi | AppType::Mcode => return Ok(false),
+            AppType::Pi | AppType::Mcode | AppType::Agy => return Ok(false),
         };
 
         prompts.insert(id, prompt);
@@ -908,7 +928,7 @@ impl MultiAppConfig {
                 AppType::OpenCode => &self.mcp.opencode.servers,
                 AppType::OpenClaw => continue, // OpenClaw MCP is still in development, skip
                 AppType::Hermes => continue,   // Hermes didn't exist in v3.6.x, skip
-                AppType::Pi | AppType::Mcode => continue, // Pi didn't exist in v3.6.x, skip
+                AppType::Pi | AppType::Mcode | AppType::Agy => continue, // These apps didn't exist in v3.6.x.
             };
 
             for (id, entry) in old_servers {

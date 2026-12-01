@@ -31,7 +31,7 @@ import {
   useSessionsQuery,
 } from "@/lib/query";
 import { piApi, sessionsApi } from "@/lib/api";
-import type { SessionMeta } from "@/types";
+import type { SessionMeta, VisibleApps } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -197,7 +197,13 @@ const filterSetToAllowedValues = (
   return changed ? next : current;
 };
 
-export function SessionManagerPage({ appId = "all" }: { appId?: string }) {
+export function SessionManagerPage({
+  appId = "all",
+  visibleApps,
+}: {
+  appId?: string;
+  visibleApps?: VisibleApps;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { data, isLoading, refetch } = useSessionsQuery();
@@ -246,6 +252,12 @@ export function SessionManagerPage({ appId = "all" }: { appId?: string }) {
   useEffect(() => {
     setProviderFilter(appId as ProviderFilter);
   }, [appId]);
+
+  useEffect(() => {
+    if (providerFilter !== "all" && visibleApps?.[providerFilter] === false) {
+      setProviderFilter("all");
+    }
+  }, [providerFilter, visibleApps]);
 
   // 使用 FlexSearch 全文搜索
   const { search: searchSessions } = useSessionSearch({
@@ -1133,83 +1145,35 @@ export function SessionManagerPage({ appId = "all" }: { appId?: string }) {
                                 </span>
                               </div>
                             </SelectItem>
-                            <SelectItem value="codex">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="openai"
-                                  name="codex"
-                                  size={14}
-                                />
-                                <span>Codex</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="grokbuild">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="grok"
-                                  name="grokbuild"
-                                  size={14}
-                                />
-                                <span>Grok Build</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="claude">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="claude"
-                                  name="claude"
-                                  size={14}
-                                />
-                                <span>Claude Code</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="opencode">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="opencode"
-                                  name="opencode"
-                                  size={14}
-                                />
-                                <span>OpenCode</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="openclaw">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="openclaw"
-                                  name="openclaw"
-                                  size={14}
-                                />
-                                <span>OpenClaw</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="gemini">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="gemini"
-                                  name="gemini"
-                                  size={14}
-                                />
-                                <span>Gemini CLI</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="mcode">MiniMax Code</SelectItem>
-                            <SelectItem value="agy">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="antigravity"
-                                  name={t("apps.agy")}
-                                  size={14}
-                                />
-                                <span>{t("apps.agy")}</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="pi">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon icon="pi" name="pi" size={14} />
-                                <span>Pi</span>
-                              </div>
-                            </SelectItem>
+                            {(
+                              [
+                                ["codex", "Codex"],
+                                ["grokbuild", "Grok Build"],
+                                ["claude", "Claude Code"],
+                                ["opencode", "OpenCode"],
+                                ["openclaw", "OpenClaw"],
+                                ["gemini", "Gemini CLI"],
+                                ["mcode", "MiniMax Code"],
+                                ["agy", t("apps.agy")],
+                                ["pi", "Pi"],
+                              ] as const
+                            )
+                              .filter(
+                                ([provider]) =>
+                                  visibleApps?.[provider] !== false,
+                              )
+                              .map(([provider, label]) => (
+                                <SelectItem key={provider} value={provider}>
+                                  <div className="flex items-center gap-2">
+                                    <ProviderIcon
+                                      icon={getProviderIconName(provider)}
+                                      name={label}
+                                      size={14}
+                                    />
+                                    <span>{label}</span>
+                                  </div>
+                                </SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
 

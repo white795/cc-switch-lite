@@ -14,6 +14,7 @@ const updateTrayMenuMock = vi.fn();
 const getCurrentMock = vi.fn();
 const getAllMock = vi.fn();
 const getQueryDataMock = vi.fn();
+const invalidateQueriesMock = vi.fn();
 const invalidatePiDirectoryCachesMock = vi.fn();
 const toastErrorMock = vi.fn();
 const toastSuccessMock = vi.fn();
@@ -60,6 +61,7 @@ vi.mock("@tanstack/react-query", async () => {
     ...actual,
     useQueryClient: () => ({
       getQueryData: (...args: unknown[]) => getQueryDataMock(...args),
+      invalidateQueries: (...args: unknown[]) => invalidateQueriesMock(...args),
     }),
   };
 });
@@ -155,6 +157,7 @@ describe("useSettings hook", () => {
     getCurrentMock.mockReset();
     getAllMock.mockReset();
     getQueryDataMock.mockReset();
+    invalidateQueriesMock.mockReset();
     toastErrorMock.mockReset();
     toastSuccessMock.mockReset();
     window.localStorage.clear();
@@ -357,6 +360,43 @@ describe("useSettings hook", () => {
     // 目录未变化，不应触发同步
     expect(syncCurrentProvidersLiveMock).not.toHaveBeenCalled();
   });
+
+  it.each(["autoSaveSettings", "saveSettings"] as const)(
+    "%s trims the AGY directory without projecting providers",
+    async (method) => {
+      const { result } = renderHook(() => useSettings());
+      await act(async () => {
+        await result.current[method]({ agyDataDir: "  /custom/agy  " });
+      });
+
+      expect(mutateAsyncMock).toHaveBeenCalledWith(
+        expect.objectContaining({ agyDataDir: "/custom/agy" }),
+      );
+      expect(syncCurrentProvidersLiveMock).not.toHaveBeenCalled();
+      if (method === "saveSettings") {
+        expect(invalidateQueriesMock).toHaveBeenCalledWith({
+          queryKey: ["sessions"],
+        });
+      }
+    },
+  );
+
+  it.each(["autoSaveSettings", "saveSettings"] as const)(
+    "%s treats a blank AGY directory as the default path",
+    async (method) => {
+      serverSettings.agyDataDir = "  ";
+      const { result } = renderHook(() => useSettings());
+      await act(async () => {
+        await result.current[method]({ agyDataDir: "  " });
+      });
+
+      expect(mutateAsyncMock).toHaveBeenCalledWith(
+        expect.objectContaining({ agyDataDir: undefined }),
+      );
+      expect(invalidateQueriesMock).not.toHaveBeenCalled();
+      expect(syncCurrentProvidersLiveMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("sanitizes the Pi directory without projecting providers", async () => {
     settingsFormMock = createSettingsFormMock({

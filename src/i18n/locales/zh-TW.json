@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "官方訂閱",
+    "nativeLoginDescription": "使用 Antigravity 本身的 Google 官方登入，帳號與訂閱由 Antigravity 管理。"
+  },
   "performance": {
     "timeAndFirst": "用時 / 首字",
     "turn": "整輪",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "目前 Codex 目錄沒有可恢復的遷移備份",
     "unifyCodexHistoryRestoreSkippedToggleOn": "統一會話歷史開關已重新開啟，已跳過還原",
     "appVisibility": {
-      "title": "主頁面顯示",
-      "description": "選擇在主頁面顯示的應用程式",
+      "title": "應用程式顯示",
+      "description": "選擇設定列及工作階段、統計篩選中的應用程式，至少保留一個設定應用程式。隱藏不會停止掃描，也不會從「全部」中排除歷史資料。",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",

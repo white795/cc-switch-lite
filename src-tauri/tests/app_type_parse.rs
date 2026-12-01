@@ -6,6 +6,9 @@ use cc_switch_lib::AppType;
 fn parse_known_apps_case_insensitive_and_trim() {
     assert!(matches!(AppType::from_str("claude"), Ok(AppType::Claude)));
     assert!(matches!(AppType::from_str("codex"), Ok(AppType::Codex)));
+    for name in ["agy", "Antigravity", " antigravity-cli "] {
+        assert_eq!(AppType::from_str(name).unwrap(), AppType::Agy);
+    }
     assert!(matches!(
         AppType::from_str("grokbuild"),
         Ok(AppType::GrokBuild)

@@ -12,7 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManagerPage } from "@/components/sessions/SessionManagerPage";
 import { piApi } from "@/lib/api/pi";
 import { sessionsApi } from "@/lib/api/sessions";
-import type { SessionMessage, SessionMeta } from "@/types";
+import type { SessionMessage, SessionMeta, VisibleApps } from "@/types";
+import { DEFAULT_VISIBLE_APPS } from "@/config/appConfig";
 import { setSessionFixtures } from "../msw/state";
 
 const toastSuccessMock = vi.fn();
@@ -60,7 +61,7 @@ vi.mock("@/components/ConfirmDialog", () => ({
     ) : null,
 }));
 
-const renderPage = (appId = "codex") => {
+const renderPage = (appId = "codex", visibleApps?: VisibleApps) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -72,7 +73,7 @@ const renderPage = (appId = "codex") => {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <SessionManagerPage appId={appId} />
+        <SessionManagerPage appId={appId} visibleApps={visibleApps} />
       </QueryClientProvider>,
     ),
   };
@@ -220,6 +221,52 @@ describe("SessionManagerPage", () => {
     };
 
     setSessionFixtures(sessions, messages);
+  });
+
+  it("hides AGY from the filter while retaining its history in All and can show it again", async () => {
+    setSessionFixtures(
+      [
+        { providerId: "agy", sessionId: "agy-visible", title: "AGY history" },
+        {
+          providerId: "codex",
+          sessionId: "codex-visible",
+          title: "Codex history",
+        },
+      ],
+      {},
+    );
+    const { client, rerender } = renderPage("agy", {
+      ...DEFAULT_VISIBLE_APPS,
+      agy: false,
+    });
+
+    expect((await screen.findAllByText("AGY history")).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      (await screen.findAllByText("Codex history")).length,
+    ).toBeGreaterThan(0);
+    await userEvent.click(
+      screen.getByRole("combobox", { name: /供应商筛选/i }),
+    );
+    expect(
+      await screen.findByRole("option", { name: /Codex$/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: /apps\.agy$/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <SessionManagerPage appId="agy" visibleApps={DEFAULT_VISIBLE_APPS} />
+      </QueryClientProvider>,
+    );
+    await switchProviderFilter(/apps\.agy/);
+    await waitFor(() =>
+      expect(screen.queryByText("Codex history")).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("AGY history").length).toBeGreaterThan(0);
   });
 
   it("surfaces a relative Pi sessionDir instead of presenting an empty scan as authoritative", async () => {

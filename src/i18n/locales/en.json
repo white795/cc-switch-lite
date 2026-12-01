@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "Official subscription",
+    "nativeLoginDescription": "Uses Antigravity’s native Google sign-in. Accounts and subscriptions are managed in Antigravity."
+  },
   "performance": {
     "timeAndFirst": "Duration / first token",
     "turn": "Turn",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "No restorable migration backup for the current Codex directory",
     "unifyCodexHistoryRestoreSkippedToggleOn": "Unified session history was re-enabled; restore skipped",
     "appVisibility": {
-      "title": "Homepage Display",
-      "description": "Choose which apps to show on the homepage",
+      "title": "App visibility",
+      "description": "Choose apps shown in Config and in the Sessions and Usage filters. Keep at least one configurable app enabled. Hiding an app does not stop scanning or exclude its history from All.",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",
