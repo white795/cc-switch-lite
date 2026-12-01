@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import App from "./App";
 import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
 import "./index.css";
@@ -119,12 +120,14 @@ async function bootstrap() {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <FrontendErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-            <App />
-            <Toaster />
-          </ThemeProvider>
-        </QueryClientProvider>
+        <MotionConfig reducedMotion="user">
+          <QueryClientProvider client={queryClient}>
+            <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+              <App />
+              <Toaster />
+            </ThemeProvider>
+          </QueryClientProvider>
+        </MotionConfig>
       </FrontendErrorBoundary>
     </React.StrictMode>,
   );

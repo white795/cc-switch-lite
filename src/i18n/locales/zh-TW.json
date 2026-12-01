@@ -921,7 +921,13 @@
       "defaultCostMultiplierRequired": "預設倍率不能為空",
       "defaultCostMultiplierInvalid": "預設倍率格式不正確"
     },
-    "saveFailedGeneric": "儲存失敗，請重試"
+    "saveFailedGeneric": "儲存失敗，請重試",
+    "accentColor": "全域主色",
+    "accentColorHint": "固定套用於全部模組與應用的統一強調色，立即生效。",
+    "accentSteel": "冷鋼藍",
+    "accentSilver": "極簡純銀",
+    "accentAmber": "香檳暖金",
+    "accentCoral": "赤陶珊瑚"
   },
   "apps": {
     "claude": "Claude",
@@ -3263,5 +3269,21 @@
     "expiredHint": "請執行 {{tool}} 命令重新整理登入",
     "queryFailed": "查詢失敗",
     "refresh": "重新整理"
+  },
+  "nav": {
+    "config": "配置",
+    "usage": "統計",
+    "sessions": "工作階段",
+    "providers": "供應商",
+    "mcp": "MCP",
+    "skills": "Skills",
+    "prompts": "提示詞",
+    "workspace": "工作區",
+    "env": "環境變數",
+    "tools": "工具權限",
+    "agents": "預設代理",
+    "memory": "記憶",
+    "openWebUI": "開啟 WebUI",
+    "backToSkills": "返回 Skills"
   }
 }

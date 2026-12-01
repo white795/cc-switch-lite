@@ -17,6 +17,7 @@ export interface AppConfig {
 }
 
 export type HomeAppId = Exclude<AppId, "gemini"> | "agy";
+export type ConfigAppId = Exclude<AppId, "gemini">;
 
 export const APP_IDS: AppId[] = [
   "claude",
@@ -32,6 +33,9 @@ export const APP_IDS: AppId[] = [
 ];
 
 export const HOME_APP_IDS = APP_IDS.map((id) => (id === "gemini" ? "agy" : id));
+export const CONFIG_APP_IDS: ConfigAppId[] = APP_IDS.filter(
+  (id): id is ConfigAppId => id !== "gemini",
+);
 
 export const DEFAULT_VISIBLE_APPS: VisibleApps = {
   claude: true,

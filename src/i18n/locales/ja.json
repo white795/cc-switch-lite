@@ -920,7 +920,13 @@
       "defaultCostMultiplierRequired": "デフォルト倍率は必須です",
       "defaultCostMultiplierInvalid": "デフォルト倍率の形式が正しくありません"
     },
-    "saveFailedGeneric": "保存に失敗しました。もう一度お試しください"
+    "saveFailedGeneric": "保存に失敗しました。もう一度お試しください",
+    "accentColor": "アクセントカラー",
+    "accentColorHint": "すべてのモジュールとアプリに統一適用される強調色です。",
+    "accentSteel": "スチールブルー",
+    "accentSilver": "ピュアシルバー",
+    "accentAmber": "シャンパンアンバー",
+    "accentCoral": "テラコッタコーラル"
   },
   "apps": {
     "claude": "Claude",
@@ -3262,5 +3268,21 @@
     "expiredHint": "{{tool}}コマンドを実行してログインを更新してください",
     "queryFailed": "クエリに失敗しました",
     "refresh": "更新"
+  },
+  "nav": {
+    "config": "設定構成",
+    "usage": "利用統計",
+    "sessions": "セッション",
+    "providers": "プロバイダー",
+    "mcp": "MCP",
+    "skills": "Skills",
+    "prompts": "プロンプト",
+    "workspace": "ワークスペース",
+    "env": "環境変数",
+    "tools": "ツール権限",
+    "agents": "エージェント",
+    "memory": "メモリ",
+    "openWebUI": "WebUI",
+    "backToSkills": "Skills に戻る"
   }
 }

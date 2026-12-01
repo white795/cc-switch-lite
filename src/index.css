@@ -3,114 +3,265 @@
 @tailwind utilities;
 
 @layer base {
+  /* =====================================================================
+     CC Switch Lite — Unified Obsidian Surface & Single-Accent Design System
+     Default global accent: Steel Blue (#7AA2F7 in dark, AA-tuned in light)
+     Optional swatches via [data-accent]: steel | silver | amber | coral
+     ===================================================================== */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --background: 240 6% 97%;
+    --chrome: 0 0% 100%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --inset: 240 5% 94%;
+    --elevated: 0 0% 100%;
+
+    --foreground: 240 10% 8%;
+    --card-foreground: 240 10% 8%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
+    --popover-foreground: 240 10% 8%;
 
-    --primary: 210 100% 56%;
+    /* Default accent: Steel Blue (light mode calibrated for contrast) */
+    --primary: 221 76% 48%;
     --primary-foreground: 0 0% 100%;
+    --accent-hex: #2563eb;
+    --accent-rgb: 37, 99, 235;
 
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
+    --secondary: 240 5% 93.5%;
+    --secondary-foreground: 240 8% 15%;
 
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
+    --muted: 240 5% 94%;
+    --muted-foreground: 240 4% 44%;
+    --accent: 240 5% 92.5%;
+    --accent-foreground: 240 8% 12%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 2 72% 52%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 210 100% 56%;
+    --border: 240 6% 88%;
+    --input: 240 6% 88%;
+    --ring: var(--primary);
 
-    --radius: 0.5rem;
+    --border-hairline: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+    --series-cache: #64748b;
+    --series-input: var(--accent-hex);
+    --series-output: #6366f1;
+    --series-cost: #c86d58;
+
+    --radius: 0.625rem;
+  }
+
+  :root[data-accent="silver"] {
+    --primary: 240 6% 20%;
+    --primary-foreground: 0 0% 98%;
+    --accent-hex: #27272a;
+    --accent-rgb: 39, 39, 42;
+  }
+
+  :root[data-accent="amber"] {
+    --primary: 34 74% 40%;
+    --primary-foreground: 0 0% 100%;
+    --accent-hex: #b46918;
+    --accent-rgb: 180, 105, 24;
+  }
+
+  :root[data-accent="coral"] {
+    --primary: 15 66% 44%;
+    --primary-foreground: 0 0% 100%;
+    --accent-hex: #b94a28;
+    --accent-rgb: 185, 74, 40;
   }
 
   .dark {
-    --background: 240 5% 12%;
-    --foreground: 0 0% 98%;
-    --card: 240 5% 16%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 5% 16%;
-    --popover-foreground: 0 0% 98%;
+    /* 4-tier obsidian monochrome skeleton */
+    --background: 240 10% 3.9%; /* #09090B canvas */
+    --chrome: 240 6% 6.7%; /* #101012 header / nav chrome */
+    --card: 240 7% 8.4%; /* #141417 cards */
+    --inset: 240 7% 10.6%; /* #19191D segmented wells / inputs */
+    --elevated: 240 7% 13.5%; /* #212126 elevated controls & active tabs */
 
-    --primary: 210 100% 54%;
-    --primary-foreground: 0 0% 100%;
+    /* Warm titanium white ink */
+    --foreground: 48 19% 95%; /* #F5F4F0 */
+    --card-foreground: 48 19% 95%;
+    --popover: 240 7% 11.5%;
+    --popover-foreground: 48 19% 95%;
 
-    --secondary: 240 5% 18%;
-    --secondary-foreground: 0 0% 98%;
+    /* Default accent: Muted Steel Blue (#7AA2F7) */
+    --primary: 221 89% 72%;
+    --primary-foreground: 240 10% 5%;
+    --accent-hex: #7aa2f7;
+    --accent-rgb: 122, 162, 247;
 
-    --muted: 240 5% 18%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 5% 18%;
-    --accent-foreground: 0 0% 98%;
+    --secondary: 240 7% 12%;
+    --secondary-foreground: 48 19% 95%;
 
-    --destructive: 0 62.8% 30.6%;
+    --muted: 240 7% 11%;
+    --muted-foreground: 240 4% 60%; /* #95959D */
+    --accent: 240 7% 14.5%;
+    --accent-foreground: 48 19% 95%;
+
+    --destructive: 3 72% 63%; /* #E5645C restrained dark coral red */
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 5% 24%;
-    --input: 240 5% 24%;
-    --ring: 210 100% 54%;
+    --border: 240 5% 16.5%;
+    --input: 240 5% 18%;
+    --ring: var(--primary);
+
+    --border-hairline: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.13);
+    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+
+    --series-cache: #8b93a2;
+    --series-input: var(--accent-hex);
+    --series-output: #7d86a8;
+    --series-cost: #d6816b;
+  }
+
+  .dark[data-accent="silver"] {
+    --primary: 240 5% 90%; /* #E4E4E7 */
+    --primary-foreground: 240 10% 5%;
+    --accent-hex: #e4e4e7;
+    --accent-rgb: 228, 228, 231;
+  }
+
+  .dark[data-accent="amber"] {
+    --primary: 36 63% 59%; /* #D8A354 */
+    --primary-foreground: 240 10% 5%;
+    --accent-hex: #d8a354;
+    --accent-rgb: 216, 163, 84;
+  }
+
+  .dark[data-accent="coral"] {
+    --primary: 15 63% 60%; /* #D97757 */
+    --primary-foreground: 240 10% 5%;
+    --accent-hex: #d97757;
+    --accent-rgb: 217, 119, 87;
   }
 }
 
+/* =====================================================================
+   Architectural Surface Primitives & Signature Micro-Motifs
+   ===================================================================== */
+.surface-specular {
+  box-shadow: var(--specular-top);
+}
+
+.surface-card {
+  background-color: hsl(var(--card));
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--specular-top);
+}
+
+.surface-chrome {
+  background-color: hsl(var(--chrome));
+  border-color: var(--border-hairline);
+}
+
+.surface-inset {
+  background-color: hsl(var(--inset));
+  border: 1px solid var(--border-hairline);
+}
+
+.filament-top {
+  position: relative;
+}
+
+.filament-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(var(--accent-rgb), 0.55) 50%,
+    transparent
+  );
+  opacity: 0.72;
+}
+
+.vernier-ticks {
+  height: 5px;
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(148, 163, 184, 0.28) 0 1px,
+    transparent 1px 10px
+  );
+}
+
+.dark .vernier-ticks {
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.14) 0 1px,
+    transparent 1px 10px
+  );
+}
+
+/* Legacy glass utilities upgraded to crisp architectural surfaces */
 .glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: hsl(var(--card) / 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--specular-top);
 }
 
 .dark .glass {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: hsl(var(--card) / 0.92);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--specular-top);
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: hsl(var(--card));
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--specular-top);
 }
 
 .dark .glass-card {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.05) 0%,
-    rgba(255, 255, 255, 0.01) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  background: hsl(var(--card));
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    var(--specular-top),
+    0 8px 28px -12px rgba(0, 0, 0, 0.55);
 }
 
 .glass-card-active {
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.4);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.38);
+  box-shadow: var(--specular-top);
 }
 
 .dark .glass-card-active {
-  background: rgba(59, 130, 246, 0.12);
-  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--accent-rgb), 0.09) 0%,
+    hsl(var(--card)) 100%
+  );
+  border: 1px solid rgba(var(--accent-rgb), 0.36);
+  box-shadow:
+    var(--specular-top),
+    0 10px 30px -14px rgba(0, 0, 0, 0.65);
 }
 
 .glass-header {
-  background: hsl(var(--background));
+  background: hsl(var(--chrome));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border: none;
-  border-top: 2px solid hsl(var(--border));
+  border-top: 1px solid var(--border-hairline);
 }
 
 .dark .glass-header {
-  background: hsl(var(--background));
+  background: hsl(var(--chrome));
   border: none;
-  border-top: 2px solid hsl(var(--border));
+  border-top: 1px solid var(--border-hairline);
 }
 
 [data-tauri-drag-region] {
@@ -222,7 +373,8 @@ html[data-window-active="false"] .status-heartbeat {
 }
 
 *:focus-visible {
-  @apply outline-2 outline-blue-500 outline-offset-2;
+  outline: 2px solid hsl(var(--primary) / 0.7);
+  outline-offset: 2px;
 }
 
 @layer utilities {
@@ -251,11 +403,11 @@ html[data-window-active="false"] .status-heartbeat {
   }
 
   .border-border-hover {
-    border-color: hsl(var(--primary) / 0.4);
+    border-color: hsl(var(--primary) / 0.42);
   }
 
   .border-border-dragging {
-    border-color: hsl(var(--primary) / 0.6);
+    border-color: hsl(var(--primary) / 0.65);
   }
 }
 

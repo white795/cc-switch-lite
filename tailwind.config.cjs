@@ -6,6 +6,9 @@ module.exports = {
     extend: {
       colors: {
         background: "hsl(var(--background))",
+        chrome: "hsl(var(--chrome))",
+        inset: "hsl(var(--inset))",
+        elevated: "hsl(var(--elevated))",
         foreground: "hsl(var(--foreground))",
         card: {
           DEFAULT: "hsl(var(--card))",
@@ -76,8 +79,10 @@ module.exports = {
       },
       borderRadius: {
         sm: "0.375rem",
+        control: "0.5rem",
         md: "0.5rem",
-        lg: "0.75rem",
+        card: "0.625rem",
+        lg: "0.625rem",
         xl: "0.875rem",
       },
       fontFamily: {
@@ -170,4 +175,3 @@ module.exports = {
   },
   plugins: [],
 };
-

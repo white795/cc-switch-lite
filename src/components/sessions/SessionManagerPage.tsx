@@ -197,15 +197,18 @@ const filterSetToAllowedValues = (
   return changed ? next : current;
 };
 
-export function SessionManagerPage({ appId }: { appId: string }) {
+export function SessionManagerPage({ appId = "all" }: { appId?: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { data, isLoading, refetch } = useSessionsQuery();
   const sessions = data ?? [];
+  const [providerFilter, setProviderFilter] = useState<ProviderFilter>(
+    appId as ProviderFilter,
+  );
   const piSessionDiscovery = useQuery({
     queryKey: piKeys.sessionDiscovery,
     queryFn: () => piApi.getSessionDiscovery(),
-    enabled: appId === "pi",
+    enabled: providerFilter === "pi",
     staleTime: 30 * 1000,
   });
   const detailRef = useRef<HTMLDivElement | null>(null);
@@ -226,9 +229,6 @@ export function SessionManagerPage({ appId }: { appId: string }) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [search, setSearch] = useState("");
-  const [providerFilter, setProviderFilter] = useState<ProviderFilter>(
-    appId as ProviderFilter,
-  );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [listViewMode, setListViewMode] = useState<SessionListViewMode>(
     readInitialSessionListViewMode,
@@ -828,7 +828,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
         onWheel={(e) => e.stopPropagation()}
       >
         <div className="flex-1 overflow-hidden flex flex-col gap-4">
-          {appId === "pi" &&
+          {providerFilter === "pi" &&
             piSessionDiscovery.data?.status === "requires_project_context" && (
               <div
                 role="status"
@@ -841,7 +841,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                 </span>
               </div>
             )}
-          {appId === "pi" &&
+          {providerFilter === "pi" &&
             (piSessionDiscovery.data?.status === "unavailable" ||
               piSessionDiscovery.isError) && (
               <div
