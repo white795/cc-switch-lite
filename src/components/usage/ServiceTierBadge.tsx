@@ -13,8 +13,7 @@ export function ServiceTierBadge({
   const { t } = useTranslation();
   if (model === "codex-auto-review") return null;
 
-  const mode =
-    tier === "priority" ? "fast" : tier === "default" ? "standard" : "unknown";
+  const mode = tier === "priority" ? "fast" : "standard";
   const fastMultiplier = Number(multiplier) > 1 ? multiplier : undefined;
 
   return (
@@ -30,9 +29,7 @@ export function ServiceTierBadge({
               `usage.serviceTier.${fastMultiplier ? "fastHint" : "unverifiedHint"}`,
               { multiplier: fastMultiplier },
             )
-          : t(
-              `usage.serviceTier.${mode === "unknown" ? "unknownHint" : "hint"}`,
-            )
+          : t("usage.serviceTier.hint")
       }
     >
       {t(`usage.serviceTier.${mode}`)}

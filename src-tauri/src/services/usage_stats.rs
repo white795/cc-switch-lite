@@ -1529,11 +1529,11 @@ impl Database {
         let rollup_model = effective_model_sql("r");
         let detail_tier = format!(
             "CASE WHEN l.app_type = 'codex' AND {detail_model} <> 'codex-auto-review'
-             THEN COALESCE(l.service_tier, 'unknown') END"
+             THEN CASE WHEN l.service_tier = 'priority' THEN 'priority' ELSE 'default' END END"
         );
         let rollup_tier = format!(
             "CASE WHEN r.app_type = 'codex' AND {rollup_model} <> 'codex-auto-review'
-             THEN COALESCE(NULLIF(r.service_tier, ''), 'unknown') END"
+             THEN CASE WHEN r.service_tier = 'priority' THEN 'priority' ELSE 'default' END END"
         );
         let sql = format!(
             "SELECT
@@ -2452,6 +2452,82 @@ fn should_try_pricing_prefix_match(model_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_model_stats_merge_unknown_into_standard_before_and_after_rollup(
+    ) -> Result<(), AppError> {
+        use crate::services::session_performance::CodexServiceTier;
+
+        let db = Database::memory()?;
+        {
+            let conn = lock_conn!(db.conn);
+            for (index, tier) in [Some("priority"), Some("default"), Some("unknown"), None]
+                .into_iter()
+                .enumerate()
+            {
+                let cost = if tier == Some("priority") { "2" } else { "1" };
+                insert_usage_log(
+                    &conn,
+                    &format!("tier-{index}"),
+                    "codex",
+                    "_codex_session",
+                    "gpt-6.2-sol",
+                    "codex_session",
+                    1,
+                    100,
+                    10,
+                    20,
+                    0,
+                    200,
+                    cost,
+                )?;
+                conn.execute(
+                    "UPDATE proxy_request_logs SET service_tier = ?1 WHERE request_id = ?2",
+                    params![tier, format!("tier-{index}")],
+                )?;
+                conn.execute(
+                    "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model,
+                        service_tier, request_count, input_tokens, output_tokens, total_cost_usd)
+                     VALUES ('2026-01-01', 'codex', '_codex_session', 'gpt-6.2-sol', ?1, 2, 160, 20, ?2)",
+                    params![tier.unwrap_or(""), if tier == Some("priority") { "4" } else { "2" }],
+                )?;
+            }
+        }
+
+        let before = db.get_model_stats(None, None, Some("codex"), None, None)?;
+        assert_eq!(before.len(), 2);
+        for (tier, count, tokens, cost, multiplier) in [
+            (CodexServiceTier::Priority, 3, 270, "6.000000", "2"),
+            (CodexServiceTier::Default, 9, 810, "9.000000", "1"),
+        ] {
+            let stat = before
+                .iter()
+                .find(|stat| stat.service_tier == Some(tier))
+                .unwrap();
+            assert_eq!(stat.model, "gpt-6.2-sol");
+            assert_eq!(stat.request_count, count);
+            assert_eq!(stat.total_tokens, tokens);
+            assert_eq!(stat.total_cost, cost);
+            assert_eq!(stat.cost_multiplier.as_deref(), Some(multiplier));
+        }
+        let providers = db.get_provider_stats(None, None, Some("codex"), None, None)?;
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].request_count, 12);
+        assert_eq!(providers[0].total_tokens, 1080);
+        assert_eq!(providers[0].total_cost, "15.000000");
+        let summary = db.get_usage_summary(None, None, Some("codex"), None, None)?;
+        assert_eq!(summary.total_requests, 12);
+        assert_eq!(summary.total_cost, "15.000000");
+
+        assert_eq!(db.rollup_and_prune(0)?, 4);
+        assert_eq!(db.rollup_and_prune(0)?, 0);
+        let after = db.get_model_stats(None, None, Some("codex"), None, None)?;
+        assert_eq!(
+            serde_json::to_value(before).unwrap(),
+            serde_json::to_value(after).unwrap()
+        );
+        Ok(())
+    }
 
     #[test]
     fn auto_review_model_stats_merge_all_tiers_and_rollups() -> Result<(), AppError> {

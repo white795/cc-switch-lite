@@ -94,7 +94,7 @@ impl FileTimings {
             last_request = Some(id.clone());
             let request = self.requests.entry(id).or_default();
             request.timing = Some((self.samples.len(), text));
-            tiers.insert(request.service_tier);
+            tiers.insert(request.service_tier == Some(CodexServiceTier::Priority));
         }
         self.samples.push(Sample {
             model,
@@ -552,7 +552,8 @@ pub(super) fn model_summaries(keys: &[RequestRef]) -> Vec<PerformanceSummary> {
                 || sample.model == "mixed"
                 || (key.model != "codex-auto-review"
                     && (sample.mixed_service_tiers
-                        || key.service_tier != Some(tier.unwrap_or(CodexServiceTier::Unknown)))))
+                        || (key.service_tier == Some(CodexServiceTier::Priority))
+                            != (tier == Some(CodexServiceTier::Priority)))))
         {
             return;
         }
@@ -574,6 +575,29 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::io::Write;
+
+    #[test]
+    fn codex_turn_modes_treat_unknown_as_standard_and_keep_fast_separate() {
+        use CodexServiceTier::{Default, Priority, Unknown};
+
+        for (tiers, mixed) in [
+            ([None, Some(Unknown), Some(Default)], false),
+            ([Some(Priority); 3], false),
+            ([Some(Priority), None, Some(Default)], true),
+        ] {
+            let mut data = FileTimings::default();
+            for (index, tier) in tiers.into_iter().enumerate() {
+                data.set_service_tier(index.to_string(), tier);
+            }
+            data.add(
+                "gpt-6.2-sol".into(),
+                "turn".into(),
+                SessionTiming::default(),
+                (0..3).map(|index| (index.to_string(), None)),
+            );
+            assert_eq!(data.samples[0].mixed_service_tiers, mixed);
+        }
+    }
 
     #[test]
     fn claude_pairs_interleaved_requests_and_keeps_first_block_separate_from_speed() {

@@ -1724,11 +1724,9 @@
     "serviceTier": {
       "fast": "Fast",
       "standard": "普通",
-      "unknown": "模式未知",
-      "hint": "会话当时选择的速度模式。套餐倍率作用于折算成本，不改变 Token 数量。",
+      "hint": "仅日志明确标记 Fast 的请求计入 Fast，其余按普通统计。套餐倍率作用于折算成本，不改变 Token 数量。",
       "fastHint": "已按套餐内含用量 ×{{multiplier}} 折算成本，Token 数量不变。",
-      "unverifiedHint": "Fast 模式已确认，但该模型的套餐倍率尚未核实；成本保留原估值。",
-      "unknownHint": "日志缺少明确的速度模式记录，或历史数据已归档；成本保留原估值。"
+      "unverifiedHint": "Fast 模式已确认，但该模型的套餐倍率尚未核实；成本保留原估值。"
     },
     "providerStats": "Provider 统计",
     "modelStats": "模型统计",

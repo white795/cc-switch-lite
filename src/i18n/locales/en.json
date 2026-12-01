@@ -1724,11 +1724,9 @@
     "serviceTier": {
       "fast": "Fast",
       "standard": "Standard",
-      "unknown": "Mode unknown",
-      "hint": "Speed mode selected for the session at that time. Plan usage multipliers affect estimated costs, not token counts.",
+      "hint": "Only requests explicitly marked Fast in the logs count as Fast; all others count as Standard. Plan usage multipliers affect estimated costs, not token counts.",
       "fastHint": "Cost uses the included-plan usage factor ×{{multiplier}}. Token counts are unchanged.",
-      "unverifiedHint": "Fast mode is confirmed, but this model’s plan factor is unverified. The original cost estimate is retained.",
-      "unknownHint": "No explicit speed mode is available, or historical details were rolled up. The original cost estimate is retained."
+      "unverifiedHint": "Fast mode is confirmed, but this model’s plan factor is unverified. The original cost estimate is retained."
     },
     "providerStats": "Provider Stats",
     "modelStats": "Model Stats",

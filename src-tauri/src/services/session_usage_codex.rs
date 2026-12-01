@@ -2545,7 +2545,7 @@ mod tests {
             assert_eq!(mismatched, (None, "1.9".into()));
         }
         let before = db.get_model_stats(None, None, Some("codex"), None, None)?;
-        assert_eq!(before.len(), 5);
+        assert_eq!(before.len(), 4);
         let fast = before
             .iter()
             .find(|s| {
@@ -2560,13 +2560,17 @@ mod tests {
             ),
             (1, "3.800000", Some("2"))
         );
-        let unknown = before
+        let standard = before
             .iter()
-            .find(|s| s.model == "gpt-6.2-sol" && s.service_tier == Some(CodexServiceTier::Unknown))
+            .find(|s| s.model == "gpt-6.2-sol" && s.service_tier == Some(CodexServiceTier::Default))
             .unwrap();
         assert_eq!(
-            (unknown.request_count, unknown.total_cost.as_str()),
-            (3, "12.800000")
+            (
+                standard.request_count,
+                standard.total_cost.as_str(),
+                standard.cost_multiplier.as_deref()
+            ),
+            (4, "14.700000", Some("1"))
         );
         let total = before
             .iter()

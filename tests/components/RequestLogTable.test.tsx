@@ -71,7 +71,7 @@ describe("RequestLogTable", () => {
     );
   });
 
-  it("shows Codex fast, standard and unknown modes without labeling other sources", () => {
+  it("groups unknown and missing Codex modes as standard without labeling other sources", () => {
     const base = {
       appType: "codex",
       dataSource: "codex_session",
@@ -95,7 +95,8 @@ describe("RequestLogTable", () => {
             costMultiplier: "2.5",
           },
           { ...base, requestId: "standard", serviceTier: "default" },
-          { ...base, requestId: "unknown" },
+          { ...base, requestId: "unknown", serviceTier: "unknown" },
+          { ...base, requestId: "missing" },
           { ...base, requestId: "proxy", dataSource: "proxy" },
           {
             ...base,
@@ -111,7 +112,7 @@ describe("RequestLogTable", () => {
             totalCostUsd: "0",
           })),
         ],
-        total: 8,
+        total: 9,
       },
       isLoading: false,
     });
@@ -123,15 +124,14 @@ describe("RequestLogTable", () => {
       />,
     );
     expect(screen.getByText("usage.serviceTier.fast")).toBeInTheDocument();
-    expect(screen.getByText("usage.serviceTier.standard")).toBeInTheDocument();
-    expect(screen.getByText("usage.serviceTier.unknown")).toHaveAttribute(
-      "title",
-      "usage.serviceTier.unknownHint",
-    );
+    expect(screen.getAllByText("usage.serviceTier.standard")).toHaveLength(3);
+    expect(
+      screen.queryByText("usage.serviceTier.unknown"),
+    ).not.toBeInTheDocument();
     expect(screen.getByTitle("usage.serviceTier.fastHint")).toHaveTextContent(
       "×2.5",
     );
-    expect(screen.getByTitle("usage.serviceTier.hint")).toBeInTheDocument();
+    expect(screen.getAllByTitle("usage.serviceTier.hint")).toHaveLength(3);
     expect(screen.getAllByText("codex-auto-review")).toHaveLength(3);
   });
 
