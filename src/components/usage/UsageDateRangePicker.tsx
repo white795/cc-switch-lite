@@ -27,6 +27,7 @@ interface UsageDateRangePickerProps {
   selection: UsageRangeSelection;
   onApply: (selection: UsageRangeSelection) => void;
   triggerLabel: string;
+  compactTrigger?: boolean;
 }
 
 /* ── helpers ── */
@@ -108,6 +109,7 @@ export function UsageDateRangePicker({
   selection,
   onApply,
   triggerLabel,
+  compactTrigger = false,
 }: UsageDateRangePickerProps) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -181,6 +183,7 @@ export function UsageDateRangePicker({
   const startDay = fromTs(draftStart);
   const endDay = fromTs(draftEnd);
   const today = new Date();
+  const isCustomActive = selection.preset === "custom";
 
   /* Pick a date from the calendar */
   const handleDatePick = (day: Date) => {
@@ -200,14 +203,11 @@ export function UsageDateRangePicker({
 
     if (activeField === "start") {
       setDraftStart(nextTs);
-      // Auto-swap if start > end
       if (nextTs > draftEnd) {
         setDraftEnd(nextTs);
       }
-      // Auto-advance to end field
       setActiveField("end");
     } else {
-      // If picked end < start, treat as new start and auto-advance
       if (nextTs < draftStart) {
         setDraftStart(nextTs);
         setActiveField("end");
@@ -216,7 +216,6 @@ export function UsageDateRangePicker({
       }
     }
 
-    // Navigate calendar if the day is outside the displayed month
     if (
       day.getMonth() !== displayMonth.getMonth() ||
       day.getFullYear() !== displayMonth.getFullYear()
@@ -258,25 +257,25 @@ export function UsageDateRangePicker({
     return (
       <div
         className={cn(
-          "rounded-lg border px-3 py-2 transition-all",
+          "rounded-[9px] border px-3 py-2 transition-all",
           isEndLive
-            ? "border-border/30 bg-muted/30 cursor-not-allowed opacity-50"
+            ? "cursor-not-allowed border-border/40 bg-inset/40 opacity-55"
             : isActive
-              ? "border-primary ring-1 ring-primary/30 bg-primary/5 cursor-pointer"
-              : "border-border/50 hover:border-border cursor-pointer",
+              ? "cursor-pointer border-primary/60 bg-primary/[0.08] ring-1 ring-primary/25"
+              : "cursor-pointer border-border/75 bg-inset/70 hover:border-border",
         )}
         onClick={() => {
           if (!isEndLive) setActiveField(field);
         }}
       >
-        <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
           {label}
         </div>
         <div className="flex items-center gap-1.5">
           <Input
             type="date"
             className={cn(
-              "h-7 flex-1 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0",
+              "h-7 flex-1 border-0 bg-transparent p-0 font-mono text-xs shadow-none focus:ring-0 focus-visible:ring-0",
               isEndLive && "pointer-events-none",
             )}
             value={fmtDate(ts)}
@@ -297,7 +296,7 @@ export function UsageDateRangePicker({
             type="time"
             step={60}
             className={cn(
-              "h-7 w-[90px] flex-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0",
+              "h-7 w-[82px] flex-none border-0 bg-transparent p-0 font-mono text-xs shadow-none focus:ring-0 focus-visible:ring-0",
               isEndLive && "pointer-events-none",
             )}
             value={fmtTime(ts)}
@@ -316,53 +315,94 @@ export function UsageDateRangePicker({
     );
   };
 
+  const showCompactLabel =
+    isCustomActive || selection.preset === "1d" || selection.preset === "14d";
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant={selection.preset === "custom" ? "default" : "outline"}
-          className="h-9 w-[100px] justify-start gap-1.5 text-xs"
-          title={triggerLabel}
+          variant={compactTrigger ? "ghost" : "outline"}
+          aria-label={t("usage.customRange", { defaultValue: "日历筛选" })}
+          className={cn(
+            "gap-1.5 text-xs font-medium",
+            compactTrigger
+              ? cn(
+                  "h-[26px] rounded-[6px]",
+                  showCompactLabel ? "px-2" : "w-7 justify-center px-0",
+                  isCustomActive || open
+                    ? "bg-elevated text-foreground shadow-sm ring-1 ring-border surface-specular hover:bg-elevated"
+                    : "text-muted-foreground hover:bg-background/35 hover:text-foreground",
+                )
+              : cn(
+                  "h-8 max-w-[200px] min-w-[108px] justify-start px-2.5",
+                  isCustomActive &&
+                    "border-primary/50 bg-primary/10 text-foreground",
+                ),
+          )}
+          title={
+            compactTrigger && !showCompactLabel
+              ? t("usage.customRange", { defaultValue: "日历筛选" })
+              : triggerLabel
+          }
         >
-          <CalendarDays className="h-4 w-4 shrink-0" />
-          <span className="truncate flex-1">{triggerLabel}</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+          <CalendarDays
+            className={cn(
+              "h-3.5 w-3.5 shrink-0",
+              isCustomActive ? "text-primary" : "text-muted-foreground",
+            )}
+          />
+          {(!compactTrigger || showCompactLabel) && (
+            <span className="max-w-[120px] truncate tabular-nums">
+              {triggerLabel}
+            </span>
+          )}
+          {!compactTrigger && (
+            <ChevronDown className="h-3 w-3 shrink-0 opacity-50" />
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="usage-range-popover w-[620px] max-w-[calc(100vw-2rem)] p-3"
+        className="usage-range-popover filament-top w-[620px] max-w-[calc(100vw-2rem)] p-3.5"
         align="end"
       >
         {/* Preset shortcuts */}
-        <div className="flex flex-wrap gap-1.5 pb-2 border-b border-border/40">
-          {PRESETS.map((preset) => (
-            <Button
-              key={preset}
-              type="button"
-              size="sm"
-              variant={selection.preset === preset ? "default" : "outline"}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => {
-                onApply({ preset });
-                setOpen(false);
-              }}
-            >
-              {getUsageRangePresetLabel(preset, t)}
-            </Button>
-          ))}
+        <div className="mb-3 flex flex-wrap gap-1.5 border-b border-border/75 pb-2.5">
+          {PRESETS.map((preset) => {
+            const active = selection.preset === preset;
+            return (
+              <Button
+                key={preset}
+                type="button"
+                size="sm"
+                variant={active ? "default" : "ghost"}
+                className={cn(
+                  "h-7 px-2.5 text-xs",
+                  !active &&
+                    "border border-border/70 bg-inset/60 text-muted-foreground hover:bg-elevated hover:text-foreground",
+                )}
+                onClick={() => {
+                  onApply({ preset });
+                  setOpen(false);
+                }}
+              >
+                {getUsageRangePresetLabel(preset, t)}
+              </Button>
+            );
+          })}
         </div>
 
-        <div className="usage-range-layout flex flex-col gap-3">
+        <div className="usage-range-layout flex flex-col gap-3.5">
           {/* Left: date fields */}
-          <div className="usage-range-fields space-y-2">
-            <p className="text-xs text-muted-foreground">
+          <div className="usage-range-fields space-y-2.5">
+            <p className="text-[11px] text-muted-foreground">
               {t("usage.customRangeHint", "支持日期与时间，最长 30 天")}
             </p>
             {renderField("start")}
             {renderField("end")}
 
-            <label className="flex items-center gap-2 cursor-pointer select-none">
+            <label className="flex cursor-pointer select-none items-center gap-2 pt-0.5">
               <Checkbox
                 checked={draftLiveEnd}
                 onCheckedChange={(checked) => {
@@ -381,12 +421,12 @@ export function UsageDateRangePicker({
 
             {error && <p className="text-xs text-destructive">{error}</p>}
 
-            <div className="flex gap-2 pt-1">
+            <div className="flex gap-2 pt-1.5">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="flex-1"
+                className="h-8 flex-1 text-xs"
                 onClick={() => setOpen(false)}
               >
                 {t("common.cancel")}
@@ -394,7 +434,7 @@ export function UsageDateRangePicker({
               <Button
                 type="button"
                 size="sm"
-                className="flex-1"
+                className="h-8 flex-1 text-xs"
                 onClick={handleApply}
               >
                 {t("common.confirm")}
@@ -403,9 +443,9 @@ export function UsageDateRangePicker({
           </div>
 
           {/* Right: calendar */}
-          <div className="usage-range-calendar rounded-lg border border-border/50 bg-muted/30 p-2.5">
+          <div className="usage-range-calendar rounded-[10px] border border-border/75 bg-inset/80 p-3">
             {/* Month navigation */}
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="mb-2 flex items-center justify-between">
               <Button
                 type="button"
                 size="icon"
@@ -425,7 +465,7 @@ export function UsageDateRangePicker({
               </Button>
               <button
                 type="button"
-                className="text-sm font-medium hover:text-primary transition-colors"
+                className="text-xs font-semibold tracking-wide text-foreground transition-colors hover:text-primary"
                 onClick={goToToday}
                 title={t("usage.presetToday", { defaultValue: "当天" })}
               >
@@ -454,7 +494,7 @@ export function UsageDateRangePicker({
             </div>
 
             {/* Weekday headers */}
-            <div className="grid grid-cols-7 text-center text-[11px] text-muted-foreground mb-0.5">
+            <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-muted-foreground/80">
               {weekdayLabels.map((label, i) => (
                 <div key={i} className="py-0.5">
                   {label}
@@ -463,7 +503,7 @@ export function UsageDateRangePicker({
             </div>
 
             {/* Day grid */}
-            <div className="grid grid-cols-7 gap-px">
+            <div className="grid grid-cols-7 gap-0.5">
               {calendarDays.map((day) => {
                 const isCurrentMonth =
                   day.getMonth() === displayMonth.getMonth();
@@ -484,17 +524,25 @@ export function UsageDateRangePicker({
                     aria-current={isToday ? "date" : undefined}
                     aria-pressed={isEndpoint}
                     className={cn(
-                      "relative h-7 rounded text-xs transition-colors",
+                      "relative h-7 rounded-[6px] font-mono text-xs tabular-nums transition-colors",
                       !isCurrentMonth && "text-muted-foreground/30",
-                      isCurrentMonth && !inRange && "hover:bg-muted",
-                      inRange && !isEndpoint && "bg-primary/10 text-primary",
+                      isCurrentMonth &&
+                        !inRange &&
+                        "text-foreground/85 hover:bg-elevated",
+                      inRange && !isEndpoint && "bg-primary/15 text-foreground",
                       isEndpoint &&
-                        "bg-primary text-primary-foreground font-medium",
-                      isToday && !isEndpoint && "ring-1 ring-primary/40",
+                        "bg-primary font-semibold text-primary-foreground shadow-sm",
+                      isToday && !isEndpoint && "ring-1 ring-primary/50",
                     )}
                     onClick={() => handleDatePick(day)}
                   >
                     {day.getDate()}
+                    {isToday && !isEndpoint && (
+                      <span
+                        className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}

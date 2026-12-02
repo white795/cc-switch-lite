@@ -75,47 +75,47 @@
   }
 
   .dark {
-    /* 4-tier obsidian monochrome skeleton */
-    --background: 240 10% 3.9%; /* #09090B canvas */
-    --chrome: 240 6% 6.7%; /* #101012 header / nav chrome */
-    --card: 240 7% 8.4%; /* #141417 cards */
-    --inset: 240 7% 10.6%; /* #19191D segmented wells / inputs */
-    --elevated: 240 7% 13.5%; /* #212126 elevated controls & active tabs */
+    /* 4-tier obsidian monochrome skeleton with crisp surface separation */
+    --background: 240 12% 4.8%; /* #0B0B0E canvas */
+    --chrome: 240 10% 7.4%; /* #111115 header / sidebar chrome */
+    --card: 240 10% 9.4%; /* #15151A cards */
+    --inset: 240 11% 12.2%; /* #1B1B22 segmented wells / inputs */
+    --elevated: 240 11% 15.5%; /* #23232C elevated controls & active tabs */
 
     /* Warm titanium white ink */
-    --foreground: 48 19% 95%; /* #F5F4F0 */
-    --card-foreground: 48 19% 95%;
-    --popover: 240 7% 11.5%;
-    --popover-foreground: 48 19% 95%;
+    --foreground: 40 12% 95%; /* #F4F3F0 */
+    --card-foreground: 40 12% 95%;
+    --popover: 240 10% 12.5%;
+    --popover-foreground: 40 12% 95%;
 
     /* Default accent: Muted Steel Blue (#7AA2F7) */
     --primary: 221 89% 72%;
-    --primary-foreground: 240 10% 5%;
+    --primary-foreground: 240 10% 6%;
     --accent-hex: #7aa2f7;
     --accent-rgb: 122, 162, 247;
 
-    --secondary: 240 7% 12%;
-    --secondary-foreground: 48 19% 95%;
+    --secondary: 240 10% 13.5%;
+    --secondary-foreground: 40 12% 95%;
 
-    --muted: 240 7% 11%;
-    --muted-foreground: 240 4% 60%; /* #95959D */
-    --accent: 240 7% 14.5%;
-    --accent-foreground: 48 19% 95%;
+    --muted: 240 10% 12.5%;
+    --muted-foreground: 240 5% 62%; /* #9999A3 */
+    --accent: 240 10% 16%;
+    --accent-foreground: 40 12% 95%;
 
     --destructive: 3 72% 63%; /* #E5645C restrained dark coral red */
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 5% 16.5%;
-    --input: 240 5% 18%;
+    --border: 240 7% 19%;
+    --input: 240 7% 20%;
     --ring: var(--primary);
 
-    --border-hairline: rgba(255, 255, 255, 0.075);
-    --border-strong: rgba(255, 255, 255, 0.13);
-    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --border-hairline: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.065);
 
-    --series-cache: #8b93a2;
+    --series-cache: #9aa8c4;
     --series-input: var(--accent-hex);
-    --series-output: #7d86a8;
+    --series-output: #7380ab;
     --series-cost: #d6816b;
   }
 
@@ -143,125 +143,184 @@
 
 /* =====================================================================
    Architectural Surface Primitives & Signature Micro-Motifs
+   Wrapped in @layer components so @layer utilities (fixed, border-*,
+   bg-*, shadow-*) always win cleanly in the CSS cascade.
    ===================================================================== */
-.surface-specular {
-  box-shadow: var(--specular-top);
-}
+@layer components {
+  .surface-specular {
+    box-shadow: var(--specular-top);
+  }
 
-.surface-card {
-  background-color: hsl(var(--card));
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--specular-top);
-}
+  .surface-card {
+    background-color: hsl(var(--card));
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--specular-top);
+  }
 
-.surface-chrome {
-  background-color: hsl(var(--chrome));
-  border-color: var(--border-hairline);
-}
+  .surface-chrome {
+    background-color: hsl(var(--chrome));
+    border-color: var(--border-hairline);
+  }
 
-.surface-inset {
-  background-color: hsl(var(--inset));
-  border: 1px solid var(--border-hairline);
-}
+  .surface-inset {
+    background-color: hsl(var(--inset));
+    border: 1px solid var(--border-hairline);
+  }
 
-.filament-top {
-  position: relative;
-}
+  .filament-top {
+    position: relative;
+  }
 
-.filament-top::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 14%;
-  right: 14%;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(var(--accent-rgb), 0.55) 50%,
-    transparent
-  );
-  opacity: 0.72;
-}
+  .filament-top::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(var(--accent-rgb), 0.16) 20%,
+      rgba(var(--accent-rgb), 0.72) 50%,
+      rgba(var(--accent-rgb), 0.16) 80%,
+      transparent 100%
+    );
+  }
 
-.vernier-ticks {
-  height: 5px;
-  width: 100%;
-  background-image: repeating-linear-gradient(
-    to right,
-    rgba(148, 163, 184, 0.28) 0 1px,
-    transparent 1px 10px
-  );
-}
+  .filament-top::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 22%;
+    right: 22%;
+    height: 18px;
+    pointer-events: none;
+    z-index: 1;
+    background: radial-gradient(
+      ellipse at top,
+      rgba(var(--accent-rgb), 0.11),
+      transparent 74%
+    );
+  }
 
-.dark .vernier-ticks {
-  background-image: repeating-linear-gradient(
-    to right,
-    rgba(255, 255, 255, 0.14) 0 1px,
-    transparent 1px 10px
-  );
-}
+  .vernier-ticks {
+    height: 7px;
+    width: 100%;
+    background-image:
+      repeating-linear-gradient(
+        90deg,
+        rgba(15, 23, 42, 0.2) 0,
+        rgba(15, 23, 42, 0.2) 1px,
+        transparent 1px,
+        transparent 20%
+      ),
+      repeating-linear-gradient(
+        90deg,
+        rgba(15, 23, 42, 0.09) 0,
+        rgba(15, 23, 42, 0.09) 1px,
+        transparent 1px,
+        transparent 4%
+      );
+    background-size:
+      100% 6px,
+      100% 3px;
+    background-repeat: no-repeat;
+  }
 
-/* Legacy glass utilities upgraded to crisp architectural surfaces */
-.glass {
-  background: hsl(var(--card) / 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--specular-top);
-}
+  .dark .vernier-ticks {
+    background-image:
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.18) 0,
+        rgba(255, 255, 255, 0.18) 1px,
+        transparent 1px,
+        transparent 20%
+      ),
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.075) 0,
+        rgba(255, 255, 255, 0.075) 1px,
+        transparent 1px,
+        transparent 4%
+      );
+    background-size:
+      100% 6px,
+      100% 3px;
+    background-repeat: no-repeat;
+  }
 
-.dark .glass {
-  background: hsl(var(--card) / 0.92);
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--specular-top);
-}
+  .led-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--accent-hex);
+    box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.65);
+    flex-shrink: 0;
+  }
 
-.glass-card {
-  background: hsl(var(--card));
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--specular-top);
-}
+  /* Legacy glass utilities upgraded to crisp architectural surfaces */
+  .glass {
+    background: hsl(var(--card) / 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--specular-top);
+  }
 
-.dark .glass-card {
-  background: hsl(var(--card));
-  border: 1px solid var(--border-hairline);
-  box-shadow:
-    var(--specular-top),
-    0 8px 28px -12px rgba(0, 0, 0, 0.55);
-}
+  .dark .glass {
+    background: hsl(var(--card) / 0.92);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--specular-top);
+  }
 
-.glass-card-active {
-  background: rgba(var(--accent-rgb), 0.08);
-  border: 1px solid rgba(var(--accent-rgb), 0.38);
-  box-shadow: var(--specular-top);
-}
+  .glass-card {
+    background: hsl(var(--card));
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--specular-top);
+  }
 
-.dark .glass-card-active {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--accent-rgb), 0.09) 0%,
-    hsl(var(--card)) 100%
-  );
-  border: 1px solid rgba(var(--accent-rgb), 0.36);
-  box-shadow:
-    var(--specular-top),
-    0 10px 30px -14px rgba(0, 0, 0, 0.65);
-}
+  .dark .glass-card {
+    background: hsl(var(--card));
+    border: 1px solid var(--border-hairline);
+    box-shadow:
+      var(--specular-top),
+      0 8px 28px -12px rgba(0, 0, 0, 0.55);
+  }
 
-.glass-header {
-  background: hsl(var(--chrome));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none;
-  border-top: 1px solid var(--border-hairline);
-}
+  .glass-card-active {
+    background: rgba(var(--accent-rgb), 0.08);
+    border: 1px solid rgba(var(--accent-rgb), 0.38);
+    box-shadow: var(--specular-top);
+  }
 
-.dark .glass-header {
-  background: hsl(var(--chrome));
-  border: none;
-  border-top: 1px solid var(--border-hairline);
+  .dark .glass-card-active {
+    background: linear-gradient(
+      180deg,
+      rgba(var(--accent-rgb), 0.09) 0%,
+      hsl(var(--card)) 100%
+    );
+    border: 1px solid rgba(var(--accent-rgb), 0.36);
+    box-shadow:
+      var(--specular-top),
+      0 10px 30px -14px rgba(0, 0, 0, 0.65);
+  }
+
+  .glass-header {
+    background: hsl(var(--chrome));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .dark .glass-header {
+    background: hsl(var(--chrome));
+    border: none;
+    border-top: 1px solid var(--border-hairline);
+  }
 }
 
 [data-tauri-drag-region] {
@@ -287,7 +346,7 @@ html {
 }
 
 body {
-  @apply m-0 p-0 text-sm;
+  @apply m-0 p-0 text-[13px];
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
 }

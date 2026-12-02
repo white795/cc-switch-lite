@@ -4,34 +4,36 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-xs font-medium transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        // Primary action bound to global single accent
+        // Dark mode: low-saturation obsidian glass + accent border (matches prototype);
+        // Light mode: solid high-contrast accent
         default:
-          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
-        // Destructive action
+          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 dark:border dark:border-primary/45 dark:bg-primary/15 dark:text-foreground dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:border-primary/65 dark:hover:bg-primary/25",
+        // Destructive action (restrained obsidian coral in dark mode)
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 dark:border dark:border-destructive/45 dark:bg-destructive/15 dark:text-red-300 dark:hover:bg-destructive/25",
         // Hairline bordered secondary surface
         outline:
-          "border border-border bg-card/70 text-foreground surface-specular hover:bg-elevated/80 hover:border-foreground/15",
+          "border border-border bg-inset/80 text-foreground surface-specular hover:bg-elevated hover:border-foreground/15",
         // Quiet elevated surface
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-elevated hover:text-foreground",
+          "border border-border/70 bg-secondary text-secondary-foreground hover:bg-elevated hover:text-foreground",
         // Transparent ghost control
-        ghost: "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+        ghost:
+          "text-muted-foreground hover:bg-elevated/65 hover:text-foreground",
         // MCP semantic action (kept for backward compatibility)
-        mcp: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
+        mcp: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 dark:border dark:border-primary/45 dark:bg-primary/15 dark:text-foreground dark:hover:border-primary/65 dark:hover:bg-primary/25",
         // Text link
         link: "text-primary underline-offset-4 hover:underline active:scale-100",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-control px-3 text-xs",
-        lg: "h-10 rounded-control px-6",
-        icon: "h-8 w-8 p-1.5",
+        default: "h-8 px-3.5 py-1.5",
+        sm: "h-7 rounded-control px-2.5 text-xs",
+        lg: "h-9 rounded-control px-5 text-[13px]",
+        icon: "h-7 w-7 p-1.5",
       },
     },
     defaultVariants: {

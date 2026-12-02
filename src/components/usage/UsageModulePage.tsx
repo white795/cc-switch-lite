@@ -41,19 +41,21 @@ export function UsageModulePage({ initialApp = "all" }: UsageModulePageProps) {
   );
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
-      <UsageDashboard
-        initialApp={initialApp}
-        visibleApps={settings?.visibleApps}
-        refreshIntervalMs={settings?.usageDashboardRefreshIntervalMs}
-        onRefreshIntervalChange={(usageDashboardRefreshIntervalMs) =>
-          handleAutoSave({ usageDashboardRefreshIntervalMs })
-        }
-        sessionAutoSyncEnabled={settings?.sessionAutoSyncEnabled ?? true}
-        onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
-          handleAutoSave({ sessionAutoSyncEnabled })
-        }
-      />
+    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+      <div className="mx-auto max-w-[1320px]">
+        <UsageDashboard
+          initialApp={initialApp}
+          visibleApps={settings?.visibleApps}
+          refreshIntervalMs={settings?.usageDashboardRefreshIntervalMs}
+          onRefreshIntervalChange={(usageDashboardRefreshIntervalMs) =>
+            handleAutoSave({ usageDashboardRefreshIntervalMs })
+          }
+          sessionAutoSyncEnabled={settings?.sessionAutoSyncEnabled ?? true}
+          onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
+            handleAutoSave({ sessionAutoSyncEnabled })
+          }
+        />
+      </div>
     </div>
   );
 }

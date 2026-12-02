@@ -18,8 +18,8 @@ export function Toaster() {
         classNames: {
           toast:
             "group rounded-card border border-border bg-elevated text-foreground shadow-xl surface-specular",
-          title: "text-sm font-semibold",
-          description: "text-sm text-muted-foreground",
+          title: "text-[13px] font-semibold",
+          description: "text-xs text-muted-foreground",
           closeButton:
             "absolute right-2 top-2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
           actionButton:

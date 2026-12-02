@@ -47,10 +47,9 @@ export function RequestSpeed({ log }: { log: RequestLog }) {
     : log.firstTokenMs == null && !(Number(log.durationMs) > 0);
   return (
     <span
-      className="text-muted-foreground text-xs"
+      className="text-[11px] text-muted-foreground"
       title={app ? t(`performance.hint.${app}`) : undefined}
     >
-      {" "}
       {app === "codex" && `${t("performance.text")} `}
       {(app === "claude" || app === "codex") && "≈"}
       {speed} tok/s{inclusive && ` (${t("performance.inclusive")})`}

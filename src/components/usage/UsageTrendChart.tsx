@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AreaChart,
@@ -8,10 +8,10 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Legend,
 } from "recharts";
 import { useUsageTrends } from "@/lib/query/usage";
 import { Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   fmtInt,
   fmtUsd,
@@ -55,6 +55,13 @@ export interface UsageTrendChartPoint {
   cost: number | null;
 }
 
+type SeriesKey =
+  | "inputTokens"
+  | "outputTokens"
+  | "cacheCreationTokens"
+  | "cacheReadTokens"
+  | "cost";
+
 /** Build chart rows from backend trend stats. Exported for unit tests. */
 export function buildUsageTrendChartData(
   trends: UsageTrendStatLike[] | undefined,
@@ -75,9 +82,6 @@ export function buildUsageTrendChartData(
     trends?.map((stat) => {
       const pointDate = new Date(stat.date);
       const cost = parseFiniteNumber(stat.totalCost);
-      // Prefer a stable unique key from the source timestamp / date string.
-      // Falling back to ISO keeps categories unique even if the backend
-      // returns sparse points that share the same local MM/DD across years.
       const xKey = stat.date;
       const tooltipLabel = isHourly
         ? pointDate.toLocaleString(dateLocale, {
@@ -173,6 +177,23 @@ export function UsageTrendChart({
     },
   );
 
+  const [hiddenSeries, setHiddenSeries] = useState<Set<SeriesKey>>(
+    () => new Set(),
+  );
+
+  const toggleSeries = (key: SeriesKey) => {
+    setHiddenSeries((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else if (next.size < 4) {
+        // 至少保留一条可见系列，避免图表全空
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
   const durationSeconds = Math.max(endDate - startDate, 0);
   const isHourly = durationSeconds <= 24 * 60 * 60;
   const language = i18n.resolvedLanguage || i18n.language || "en";
@@ -193,10 +214,47 @@ export function UsageTrendChart({
     [trends, isHourly, dateLocale, startDate, endDate],
   );
 
+  const seriesMeta: ReadonlyArray<{
+    key: SeriesKey;
+    label: string;
+    color: string;
+    dashed?: boolean;
+  }> = useMemo(
+    () => [
+      {
+        key: "inputTokens",
+        label: t("usage.inputTokens", "输入 Tokens"),
+        color: "var(--series-input)",
+      },
+      {
+        key: "outputTokens",
+        label: t("usage.outputTokens", "输出 Tokens"),
+        color: "var(--series-output)",
+      },
+      {
+        key: "cacheReadTokens",
+        label: t("usage.cacheReadTokens", "缓存命中"),
+        color: "var(--series-cache)",
+      },
+      {
+        key: "cacheCreationTokens",
+        label: t("usage.cacheCreationTokens", "缓存创建"),
+        color: "#a6977b",
+      },
+      {
+        key: "cost",
+        label: t("usage.cost", "成本"),
+        color: "var(--series-cost)",
+        dashed: true,
+      },
+    ],
+    [t],
+  );
+
   if (isLoading) {
     return (
-      <div className="flex h-[350px] items-center justify-center rounded-xl bg-card/40 border border-border/50">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground/30" />
+      <div className="surface-card flex h-[296px] items-center justify-center rounded-card">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/50" />
       </div>
     );
   }
@@ -206,26 +264,31 @@ export function UsageTrendChart({
       const point = payload[0]?.payload as UsageTrendChartPoint | undefined;
       const heading = point?.tooltipLabel ?? point?.label ?? "";
       return (
-        <div className="rounded-lg border bg-background/95 p-3 shadow-lg backdrop-blur-md">
-          <p className="mb-2 font-medium">{heading}</p>
-          {payload.map((entry: any, index: number) => (
-            <div
-              key={index}
-              className="flex items-center gap-2 text-sm"
-              style={{ color: entry.color }}
-            >
+        <div className="min-w-[196px] rounded-[9px] border border-border bg-popover/95 px-3 py-2.5 shadow-2xl backdrop-blur-md surface-specular">
+          <p className="mb-1.5 border-b border-border/70 pb-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+            {heading}
+          </p>
+          <div className="space-y-1">
+            {payload.map((entry: any, index: number) => (
               <div
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: entry.color }}
-              />
-              <span className="font-medium">{entry.name}:</span>
-              <span>
-                {entry.dataKey === "cost"
-                  ? fmtUsd(entry.value, 6)
-                  : fmtInt(entry.value, dateLocale)}
-              </span>
-            </div>
-          ))}
+                key={index}
+                className="flex items-center justify-between gap-4 text-xs"
+              >
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: entry.color }}
+                  />
+                  <span>{entry.name}</span>
+                </span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {entry.dataKey === "cost"
+                    ? fmtUsd(entry.value, 6)
+                    : fmtInt(entry.value, dateLocale)}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       );
     }
@@ -233,28 +296,85 @@ export function UsageTrendChart({
   };
 
   return (
-    <div className="rounded-xl border border-border/50 bg-card/40 p-6 backdrop-blur-sm">
-      <div className="mb-6 flex items-center justify-between">
-        <h3 className="text-lg font-semibold">
-          {t("usage.trends", "使用趋势")}
-        </h3>
-        <p className="text-sm text-muted-foreground">{rangeLabel}</p>
+    <div className="surface-card rounded-card px-5 py-4">
+      <div className="mb-3 flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+        <div className="flex items-baseline gap-2.5">
+          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">
+            {t("usage.trends", "使用趋势")}
+          </h3>
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            {rangeLabel}
+          </span>
+        </div>
+
+        {/* Clean Frameless Interactive Legend */}
+        <div className="flex flex-wrap items-center gap-1">
+          {seriesMeta.map((series) => {
+            const isHidden = hiddenSeries.has(series.key);
+            return (
+              <button
+                key={series.key}
+                type="button"
+                aria-pressed={!isHidden}
+                onClick={() => toggleSeries(series.key)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[11px] font-medium transition-all duration-150 active:scale-[0.97]",
+                  isHidden
+                    ? "text-muted-foreground/45 opacity-45 hover:bg-elevated/50"
+                    : "text-muted-foreground hover:bg-elevated/70 hover:text-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "inline-block shrink-0",
+                    series.dashed
+                      ? "h-0.5 w-2.5 border-t border-dashed"
+                      : "h-1.5 w-1.5 rounded-full",
+                  )}
+                  style={
+                    series.dashed
+                      ? { borderColor: series.color }
+                      : { backgroundColor: series.color }
+                  }
+                  aria-hidden="true"
+                />
+                <span>{series.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="h-[350px] w-full">
+      <div className="h-[232px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={chartData}
-            margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+            margin={{ top: 8, right: 6, left: 0, bottom: 0 }}
           >
             <defs>
               <linearGradient id="colorInput" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                <stop
+                  offset="5%"
+                  stopColor="var(--series-input)"
+                  stopOpacity={0.28}
+                />
+                <stop
+                  offset="95%"
+                  stopColor="var(--series-input)"
+                  stopOpacity={0}
+                />
               </linearGradient>
               <linearGradient id="colorOutput" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#22c55e" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                <stop
+                  offset="5%"
+                  stopColor="var(--series-output)"
+                  stopOpacity={0.2}
+                />
+                <stop
+                  offset="95%"
+                  stopColor="var(--series-output)"
+                  stopOpacity={0}
+                />
               </linearGradient>
               <linearGradient
                 id="colorCacheCreation"
@@ -263,26 +383,34 @@ export function UsageTrendChart({
                 x2="0"
                 y2="1"
               >
-                <stop offset="5%" stopColor="#f97316" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
+                <stop offset="5%" stopColor="#a6977b" stopOpacity={0.18} />
+                <stop offset="95%" stopColor="#a6977b" stopOpacity={0} />
               </linearGradient>
               <linearGradient id="colorCacheRead" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#a855f7" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="#a855f7" stopOpacity={0} />
+                <stop
+                  offset="5%"
+                  stopColor="var(--series-cache)"
+                  stopOpacity={0.18}
+                />
+                <stop
+                  offset="95%"
+                  stopColor="var(--series-cache)"
+                  stopOpacity={0}
+                />
               </linearGradient>
             </defs>
             <CartesianGrid
-              strokeDasharray="3 3"
+              strokeDasharray="2 4"
               vertical={false}
               stroke="hsl(var(--border))"
-              opacity={0.4}
+              opacity={0.55}
             />
             <XAxis
               dataKey="xKey"
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-              dy={10}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+              dy={8}
               tickFormatter={(value) =>
                 formatUsageTrendTickLabel(String(value), chartData)
               }
@@ -290,11 +418,11 @@ export function UsageTrendChart({
             />
             <YAxis
               yAxisId="tokens"
-              width={72}
+              width={66}
               axisLine={false}
               tickLine={false}
               tickMargin={8}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
               tickFormatter={(value) =>
                 formatUsageTrendTokenTickLabel(value, tokenTickFormatter)
               }
@@ -302,67 +430,92 @@ export function UsageTrendChart({
             <YAxis
               yAxisId="cost"
               orientation="right"
-              width={56}
+              width={52}
               axisLine={false}
               tickLine={false}
               tickMargin={8}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
               tickFormatter={(value) => `$${value}`}
             />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend />
-            <Area
-              yAxisId="tokens"
-              type="monotone"
-              dataKey="inputTokens"
-              name={t("usage.inputTokens", "输入 Tokens")}
-              stroke="#3b82f6"
-              fillOpacity={1}
-              fill="url(#colorInput)"
-              strokeWidth={2}
+            <Tooltip
+              content={<CustomTooltip />}
+              cursor={{
+                stroke: "hsl(var(--border))",
+                strokeDasharray: "3 3",
+              }}
             />
-            <Area
-              yAxisId="tokens"
-              type="monotone"
-              dataKey="outputTokens"
-              name={t("usage.outputTokens", "输出 Tokens")}
-              stroke="#22c55e"
-              fillOpacity={1}
-              fill="url(#colorOutput)"
-              strokeWidth={2}
-            />
-            <Area
-              yAxisId="tokens"
-              type="monotone"
-              dataKey="cacheCreationTokens"
-              name={t("usage.cacheCreationTokens", "缓存创建")}
-              stroke="#f97316"
-              fillOpacity={1}
-              fill="url(#colorCacheCreation)"
-              strokeWidth={2}
-            />
-            <Area
-              yAxisId="tokens"
-              type="monotone"
-              dataKey="cacheReadTokens"
-              name={t("usage.cacheReadTokens", "缓存命中")}
-              stroke="#a855f7"
-              fillOpacity={1}
-              fill="url(#colorCacheRead)"
-              strokeWidth={2}
-            />
-            <Area
-              yAxisId="cost"
-              type="monotone"
-              dataKey="cost"
-              name={t("usage.cost", "成本")}
-              stroke="#f43f5e"
-              fill="none"
-              strokeWidth={2}
-              strokeDasharray="4 4"
-            />
+            {!hiddenSeries.has("inputTokens") && (
+              <Area
+                yAxisId="tokens"
+                type="monotone"
+                dataKey="inputTokens"
+                name={t("usage.inputTokens", "输入 Tokens")}
+                stroke="var(--series-input)"
+                fillOpacity={1}
+                fill="url(#colorInput)"
+                strokeWidth={2}
+                activeDot={{ r: 4, strokeWidth: 0 }}
+              />
+            )}
+            {!hiddenSeries.has("outputTokens") && (
+              <Area
+                yAxisId="tokens"
+                type="monotone"
+                dataKey="outputTokens"
+                name={t("usage.outputTokens", "输出 Tokens")}
+                stroke="var(--series-output)"
+                fillOpacity={1}
+                fill="url(#colorOutput)"
+                strokeWidth={1.75}
+                activeDot={{ r: 3.5, strokeWidth: 0 }}
+              />
+            )}
+            {!hiddenSeries.has("cacheCreationTokens") && (
+              <Area
+                yAxisId="tokens"
+                type="monotone"
+                dataKey="cacheCreationTokens"
+                name={t("usage.cacheCreationTokens", "缓存创建")}
+                stroke="#a6977b"
+                fillOpacity={1}
+                fill="url(#colorCacheCreation)"
+                strokeWidth={1.6}
+                activeDot={{ r: 3.5, strokeWidth: 0 }}
+              />
+            )}
+            {!hiddenSeries.has("cacheReadTokens") && (
+              <Area
+                yAxisId="tokens"
+                type="monotone"
+                dataKey="cacheReadTokens"
+                name={t("usage.cacheReadTokens", "缓存命中")}
+                stroke="var(--series-cache)"
+                fillOpacity={1}
+                fill="url(#colorCacheRead)"
+                strokeWidth={1.6}
+                activeDot={{ r: 3.5, strokeWidth: 0 }}
+              />
+            )}
+            {!hiddenSeries.has("cost") && (
+              <Area
+                yAxisId="cost"
+                type="monotone"
+                dataKey="cost"
+                name={t("usage.cost", "成本")}
+                stroke="var(--series-cost)"
+                fill="none"
+                strokeWidth={1.75}
+                strokeDasharray="4 4"
+                activeDot={{ r: 3.5, strokeWidth: 0 }}
+              />
+            )}
           </AreaChart>
         </ResponsiveContainer>
+      </div>
+
+      {/* Subtle vernier caliper axis rail */}
+      <div className="mt-2 px-16">
+        <div className="vernier-ticks opacity-50" aria-hidden="true" />
       </div>
     </div>
   );

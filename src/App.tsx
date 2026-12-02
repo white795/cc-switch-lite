@@ -155,7 +155,7 @@ interface SyncStatusUpdatedPayload {
 }
 
 const DEFAULT_DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px
-const HEADER_HEIGHT = 52; // px
+const HEADER_HEIGHT = 48; // px
 
 const STORAGE_KEY = "cc-switch-last-app";
 const getInitialApp = (): ConfigAppId => {
@@ -1396,20 +1396,39 @@ function App() {
       default:
         if (activeApp === "agy") {
           return (
-            <section className="mx-6 flex items-start gap-4 rounded-lg border border-border-default bg-card p-5">
-              <ProviderIcon icon="antigravity" name="Antigravity" size={36} />
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-semibold">Gemini Official</h2>
-                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs text-primary">
-                    {t("agy.officialSubscription")}
-                  </span>
+            <div className="px-6">
+              <section className="surface-card relative flex items-center gap-4 overflow-hidden rounded-card border-primary/35 p-5">
+                <span
+                  className="absolute bottom-0 left-0 top-0 w-[2px] bg-primary"
+                  aria-hidden="true"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary/[0.08] via-primary/[0.02] to-transparent" />
+                <div className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-primary/30 bg-inset">
+                  <ProviderIcon
+                    icon="antigravity"
+                    name="Antigravity"
+                    size={22}
+                  />
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  {t("agy.nativeLoginDescription")}
-                </p>
-              </div>
-            </section>
+                <div className="relative z-10 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[13px] font-semibold tracking-tight text-foreground">
+                      Gemini Official
+                    </h2>
+                    <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-primary/35 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                      {t("agy.officialSubscription")}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("agy.nativeLoginDescription")}
+                  </p>
+                </div>
+              </section>
+            </div>
           );
         }
         return (
@@ -1525,7 +1544,7 @@ function App() {
       return (
         <motion.div
           key="sessions"
-          className="flex flex-1 min-h-0 flex-col pt-3"
+          className="flex flex-1 min-h-0 flex-col"
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
@@ -1536,12 +1555,15 @@ function App() {
       );
     }
 
+    const providerCount =
+      activeApp === "agy" ? 1 : Object.keys(providers).length;
+
     // Config module: aligned two-tier header (AppSwitcher + Sub-tabs & actions)
     return (
       <div className="flex flex-1 min-h-0 flex-col">
-        <div className="shrink-0 border-b border-border/80 bg-chrome/45 px-6 pt-3">
+        <div className="shrink-0 border-b border-border/80 bg-gradient-to-b from-foreground/[0.018] to-transparent px-6 pt-3.5">
           {/* Layer 1: Horizontal App Switcher */}
-          <div className="pb-2.5">
+          <div className="pb-3">
             <AppSwitcher
               activeApp={activeApp}
               onSwitch={selectConfigApp}
@@ -1585,26 +1607,30 @@ function App() {
                       disabled={managementBusy}
                       onClick={() => setCurrentView(tab.id)}
                       className={cn(
-                        "relative inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 pb-2.5 pt-1 text-xs font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-60",
+                        "relative inline-flex items-center gap-1.5 whitespace-nowrap px-3 pb-2.5 pt-1 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-60",
                         isActive
                           ? "text-foreground"
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >
-                      <span
-                        className={cn(
-                          "transition-colors",
-                          isActive ? "text-primary" : "text-muted-foreground",
-                        )}
-                      >
-                        {tab.icon}
-                      </span>
                       <span>{tab.label}</span>
+                      {tab.id === "providers" && providerCount > 0 && (
+                        <span
+                          className={cn(
+                            "rounded-[5px] px-1.5 py-0.5 text-[11px] leading-none tabular-nums transition-colors",
+                            isActive
+                              ? "bg-primary/15 text-primary"
+                              : "bg-foreground/[0.06] text-muted-foreground",
+                          )}
+                        >
+                          {providerCount}
+                        </span>
+                      )}
                       {isActive && (
                         <motion.span
                           layoutId="config-subtab-rail"
                           transition={SPRING_RAIL}
-                          className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full bg-primary shadow-[0_0_8px_rgba(var(--accent-rgb),0.55)]"
+                          className="absolute bottom-0 left-1 right-1 h-[2px] rounded-t-full bg-primary shadow-[0_-1px_10px_rgba(var(--accent-rgb),0.55)]"
                         />
                       )}
                     </button>
@@ -1659,7 +1685,7 @@ function App() {
 
   return (
     <div
-      className="flex flex-col h-screen overflow-hidden bg-background text-foreground selection:bg-primary/25 pb-3"
+      className="flex h-screen flex-col overflow-hidden bg-background text-foreground selection:bg-primary/25"
       style={{ overflowX: "hidden", paddingTop: contentTopOffset }}
     >
       {(dragBarHeight > 0 || useAppWindowControls) && (
@@ -1739,7 +1765,7 @@ function App() {
       )}
 
       <header
-        className="fixed z-50 w-full border-b border-border/80 bg-chrome/90 backdrop-blur-md transition-colors duration-200"
+        className="filament-top fixed z-50 w-full border-b border-border/80 bg-chrome/90 backdrop-blur-md transition-colors duration-200"
         {...DRAG_REGION_ATTR}
         style={
           {
@@ -1761,16 +1787,16 @@ function App() {
               disabled={managementBusy}
               onClick={() => setCurrentView("providers")}
               style={{ WebkitAppRegion: "no-drag" } as any}
-              className="group inline-flex items-center gap-2 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-muted/60 disabled:pointer-events-none"
+              className="group inline-flex items-center gap-2 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated/50 disabled:pointer-events-none"
             >
               <span
-                className="h-2 w-2 rounded-full bg-primary shadow-[0_0_10px_rgba(var(--accent-rgb),0.75)] transition-transform duration-150 group-hover:scale-110"
+                className="led-dot transition-transform duration-150 group-hover:scale-110"
                 aria-hidden="true"
               />
-              <span className="text-[13px] font-semibold tracking-tight text-foreground">
-                CC Switch
-              </span>
-              <span className="rounded border border-border/80 bg-inset px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                <strong className="font-semibold text-foreground">
+                  CC Switch
+                </strong>{" "}
                 Lite
               </span>
             </button>
@@ -1780,7 +1806,7 @@ function App() {
           <nav
             aria-label="Primary modules"
             style={{ WebkitAppRegion: "no-drag" } as any}
-            className="flex h-full items-stretch gap-1"
+            className="flex h-full items-stretch gap-2"
           >
             {primaryModules.map((mod) => {
               const isActive = activePrimaryModule === mod.id;
@@ -1800,8 +1826,8 @@ function App() {
                 >
                   <span
                     className={cn(
-                      "transition-colors",
-                      isActive ? "text-primary" : "text-muted-foreground",
+                      "transition-opacity",
+                      isActive ? "opacity-100" : "opacity-55",
                     )}
                   >
                     {mod.icon}
@@ -1811,7 +1837,7 @@ function App() {
                     <motion.span
                       layoutId="primary-module-rail"
                       transition={SPRING_RAIL}
-                      className="absolute bottom-0 left-2.5 right-2.5 h-[2px] rounded-full bg-primary shadow-[0_0_10px_rgba(var(--accent-rgb),0.65)]"
+                      className="absolute bottom-0 left-2 right-2 h-[2px] rounded-t-full bg-primary shadow-[0_-1px_12px_rgba(var(--accent-rgb),0.6)]"
                     />
                   )}
                 </button>
@@ -1824,17 +1850,17 @@ function App() {
             <div style={{ WebkitAppRegion: "no-drag" } as any}>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon"
                 disabled={managementBusy}
                 onClick={toggleSettingsView}
                 aria-label={t("common.settings")}
                 aria-pressed={currentView === "settings"}
                 title={t("common.settings")}
                 className={cn(
-                  "h-8 gap-1.5 rounded-control px-2.5 text-xs",
+                  "h-7 w-7 rounded-[7px]",
                   currentView === "settings"
-                    ? "bg-elevated text-foreground ring-1 ring-primary/40"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                    ? "border border-border bg-elevated text-foreground"
+                    : "text-muted-foreground hover:bg-elevated/65 hover:text-foreground",
                 )}
               >
                 <Settings
@@ -1843,7 +1869,6 @@ function App() {
                     currentView === "settings" && "rotate-45 text-primary",
                   )}
                 />
-                <span className="hidden sm:inline">{t("common.settings")}</span>
               </Button>
             </div>
           </div>

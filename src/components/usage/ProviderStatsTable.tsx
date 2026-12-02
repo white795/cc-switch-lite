@@ -17,6 +17,7 @@ interface ProviderStatsTableProps {
   providerName?: string;
   model?: string;
   refreshIntervalMs: number;
+  embedded?: boolean;
 }
 
 export function ProviderStatsTable({
@@ -25,6 +26,7 @@ export function ProviderStatsTable({
   providerName,
   model,
   refreshIntervalMs,
+  embedded = false,
 }: ProviderStatsTableProps) {
   const { t } = useTranslation();
   const { data: stats, isLoading } = useProviderStats(
@@ -36,14 +38,36 @@ export function ProviderStatsTable({
   );
 
   if (isLoading) {
-    return <div className="h-[400px] animate-pulse rounded bg-gray-100" />;
+    return (
+      <div
+        className={
+          embedded
+            ? "space-y-2.5 p-4"
+            : "surface-card space-y-2.5 rounded-card p-4"
+        }
+      >
+        <div className="h-7 animate-pulse rounded-control bg-inset/90" />
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="h-9 animate-pulse rounded-control bg-inset/55"
+          />
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="rounded-lg border border-border/50 bg-card/40 backdrop-blur-sm overflow-hidden">
+    <div
+      className={
+        embedded
+          ? "overflow-x-auto"
+          : "surface-card overflow-hidden rounded-card"
+      }
+    >
       <Table>
-        <TableHeader>
-          <TableRow>
+        <TableHeader className="bg-chrome/45">
+          <TableRow className="hover:bg-transparent">
             <TableHead>{t("usage.provider", "Provider")}</TableHead>
             <TableHead className="text-right">
               {t("usage.requests", "请求数")}
@@ -67,7 +91,7 @@ export function ProviderStatsTable({
             <TableRow>
               <TableCell
                 colSpan={6}
-                className="text-center text-muted-foreground"
+                className="py-10 text-center text-xs text-muted-foreground"
               >
                 {t("usage.noData", "暂无数据")}
               </TableCell>
@@ -75,22 +99,30 @@ export function ProviderStatsTable({
           ) : (
             stats?.map((stat) => (
               <TableRow key={stat.providerId}>
-                <TableCell className="font-medium">
+                <TableCell className="text-xs font-medium text-foreground">
                   {stat.providerName}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs tabular-nums">
                   {stat.requestCount.toLocaleString()}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs tabular-nums">
                   {stat.totalTokens.toLocaleString()}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs font-medium text-foreground tabular-nums">
                   {fmtUsd(stat.totalCost, 4)}
                 </TableCell>
-                <TableCell className="text-right">
-                  {stat.successRate.toFixed(1)}%
+                <TableCell className="text-right text-xs tabular-nums">
+                  <span
+                    className={
+                      stat.successRate >= 95
+                        ? "text-emerald-500 dark:text-emerald-400"
+                        : "text-foreground"
+                    }
+                  >
+                    {stat.successRate.toFixed(1)}%
+                  </span>
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
                   {stat.avgLatencyMs}ms
                 </TableCell>
               </TableRow>

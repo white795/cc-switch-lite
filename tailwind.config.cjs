@@ -86,7 +86,6 @@ module.exports = {
         xl: "0.875rem",
       },
       fontFamily: {
-        // 使用与之前版本保持一致的系统字体栈
         sans: [
           "-apple-system",
           "BlinkMacSystemFont",
@@ -94,15 +93,21 @@ module.exports = {
           "Roboto",
           '"Helvetica Neue"',
           "Arial",
+          '"PingFang SC"',
+          '"Microsoft YaHei UI"',
+          '"Microsoft YaHei"',
           "sans-serif",
         ],
         mono: [
           "ui-monospace",
           "SFMono-Regular",
           '"SF Mono"',
+          '"Cascadia Mono"',
           "Consolas",
           '"Liberation Mono"',
           "Menlo",
+          '"PingFang SC"',
+          '"Microsoft YaHei UI"',
           "monospace",
         ],
       },

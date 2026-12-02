@@ -24,7 +24,7 @@ export function ToggleRow({
           {icon}
         </div>
         <div className="space-y-1">
-          <p className="text-sm font-medium leading-none">{title}</p>
+          <p className="text-[13px] font-medium leading-none">{title}</p>
           {description ? (
             <p className="text-xs text-muted-foreground">{description}</p>
           ) : null}

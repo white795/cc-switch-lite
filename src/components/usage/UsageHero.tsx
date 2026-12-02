@@ -1,22 +1,10 @@
-import { cloneElement, isValidElement } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "framer-motion";
 import { Card, CardContent } from "@/components/ui/card";
 import { useUsageSummaryByApp } from "@/lib/query/usage";
+import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
 import { cn } from "@/lib/utils";
-import { APP_ICON_MAP } from "@/config/appConfig";
-import { ProviderIcon } from "@/components/ProviderIcon";
-import type { AppId } from "@/lib/api/types";
-import {
-  Activity,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Database,
-  Info,
-  Loader2,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
 import {
   fmtUsd,
   formatTokensShort,
@@ -33,56 +21,24 @@ import {
 
 interface UsageHeroProps {
   range: UsageRangeSelection;
+  rangeLabel?: string;
   appType?: string;
   providerName?: string;
   model?: string;
   refreshIntervalMs: number;
 }
 
-interface TitleTheme {
-  /** Foreground color for the icon glyph (text-* class). */
-  accent: string;
-  /** Background tint for the icon square (bg-* class). */
-  iconBg: string;
-}
-
-const TITLE_THEMES: Record<AppType | "all", TitleTheme> = {
-  all: { accent: "text-primary", iconBg: "bg-primary/10" },
-  claude: {
-    accent: "text-amber-600 dark:text-amber-400",
-    iconBg: "bg-amber-500/10",
-  },
-  codex: {
-    // OpenAI/Codex 走黑白单色调；中性灰在深浅模式都能透出方块底色，
-    // 不像纯黑 bg-black/10 在深色背景下会糊掉。
-    accent: "text-neutral-700 dark:text-neutral-300",
-    iconBg: "bg-neutral-500/10",
-  },
-  gemini: {
-    accent: "text-sky-600 dark:text-sky-400",
-    iconBg: "bg-sky-500/10",
-  },
-  grokbuild: {
-    accent: "text-rose-600 dark:text-rose-400",
-    iconBg: "bg-rose-500/10",
-  },
-  opencode: {
-    accent: "text-purple-600 dark:text-purple-400",
-    iconBg: "bg-purple-500/10",
-  },
-  mcode: {
-    accent: "text-orange-600 dark:text-orange-400",
-    iconBg: "bg-orange-500/10",
-  },
-  agy: {
-    accent: "text-blue-600 dark:text-blue-400",
-    iconBg: "bg-blue-500/10",
-  },
-  pi: {
-    accent: "text-fuchsia-600 dark:text-fuchsia-400",
-    iconBg: "bg-fuchsia-500/10",
-  },
-};
+const KNOWN_APP_LABELS: ReadonlySet<AppType | "all"> = new Set([
+  "all",
+  "claude",
+  "codex",
+  "gemini",
+  "grokbuild",
+  "opencode",
+  "mcode",
+  "agy",
+  "pi",
+]);
 
 /**
  * Combine per-app summaries into a single rolled-up summary.
@@ -136,32 +92,9 @@ function pickSummary(
   return aggregateSummaries(apps.map((a) => a.summary));
 }
 
-/**
- * Hero 标题图标：选中具体应用时显示该应用的品牌图标，"全部"时回退到通用闪电。
- * 复用 APP_ICON_MAP（与侧边栏 / 应用切换器同一套图标），用 cloneElement 放大到
- * 与原闪电一致的 20px；品牌图标自带配色，外层方块仍按 titleTheme 主题色着色。
- */
-function AppGlyph({
-  appType,
-  accentClass,
-}: {
-  appType?: string;
-  accentClass: string;
-}) {
-  if (appType === "agy") {
-    return <ProviderIcon icon="antigravity" name="Antigravity CLI" size={20} />;
-  }
-  if (appType && appType in APP_ICON_MAP) {
-    const base = APP_ICON_MAP[appType as AppId].icon;
-    if (isValidElement<{ size?: number }>(base)) {
-      return cloneElement(base, { size: 20 });
-    }
-  }
-  return <Zap className={cn("h-5 w-5", accentClass)} />;
-}
-
 export function UsageHero({
   range,
+  rangeLabel,
   appType,
   providerName,
   model,
@@ -178,18 +111,13 @@ export function UsageHero({
     },
   );
 
-  // No client-side filtering: Hero's totals must match the Trend/Logs/Stats
-  // below, which all go through the backend's full set of app_types. The
-  // KNOWN_APP_TYPES list only governs which filter buttons appear, not which
-  // rows participate in the "all" aggregate.
   const allApps = data ?? [];
   const summary = pickSummary(allApps, appType);
 
-  const titleTheme =
-    TITLE_THEMES[(appType ?? "all") as keyof typeof TITLE_THEMES] ??
-    TITLE_THEMES.all;
   const appLabel =
-    appType && appType in TITLE_THEMES ? t(`usage.appFilter.${appType}`) : null;
+    appType && KNOWN_APP_LABELS.has(appType as AppType)
+      ? t(`usage.appFilter.${appType}`)
+      : t("usage.appFilter.all");
 
   const cacheWriteState = getCacheWriteAvailability(
     appType ? [appType] : allApps.map((a) => a.appType),
@@ -203,6 +131,10 @@ export function UsageHero({
   const hitRate = summary?.cacheHitRate ?? 0;
   const totalCost = parseFiniteNumber(summary?.totalCost);
   const requests = summary?.totalRequests ?? 0;
+
+  const animatedTotal = Math.round(useAnimatedNumber(realTotal));
+  const animatedRequests = Math.round(useAnimatedNumber(requests));
+  const animatedCost = useAnimatedNumber(totalCost ?? 0);
 
   const cacheWriteDisplay = {
     value:
@@ -224,9 +156,9 @@ export function UsageHero({
 
   if (isLoading) {
     return (
-      <Card className="border border-border/50 bg-card/40 backdrop-blur-sm">
-        <CardContent className="flex items-center justify-center min-h-[200px]">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/50" />
+      <Card className="surface-card rounded-card">
+        <CardContent className="flex min-h-[188px] items-center justify-center">
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/60" />
         </CardContent>
       </Card>
     );
@@ -237,118 +169,112 @@ export function UsageHero({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 5 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
+      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card className="relative overflow-hidden border border-border/50 bg-card/60 backdrop-blur-xl shadow-sm">
-        <CardContent className="p-4 md:p-5">
+      <Card className="filament-top surface-card relative overflow-hidden rounded-card">
+        <CardContent className="px-5 py-4 md:py-5">
           <div className="flex flex-col gap-4">
-            {/* Top row: Main Token Count, Requests, Cost */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div
-                  className={cn(
-                    "p-2.5 rounded-xl bg-gradient-to-br shadow-sm",
-                    titleTheme.iconBg,
+            {/* Top row: High-contrast Hero Token Readout + Balanced KPI Box */}
+            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+              <div className="min-w-0">
+                <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-wide text-muted-foreground">
+                  <span
+                    className="led-dot !h-[5px] !w-[5px]"
+                    aria-hidden="true"
+                  />
+                  <span className="text-foreground/85">{appLabel}</span>
+                  {rangeLabel && (
+                    <>
+                      <span className="text-muted-foreground/35">/</span>
+                      <span className="truncate">{rangeLabel}</span>
+                    </>
                   )}
-                >
-                  <AppGlyph appType={appType} accentClass={titleTheme.accent} />
+                  <span className="text-muted-foreground/35">·</span>
+                  <span>{t("usage.realTotal", "真实消耗 Tokens")}</span>
                 </div>
-                <div>
-                  <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5 mb-0.5">
-                    {appLabel && (
-                      <>
-                        <span
-                          className={cn("font-semibold", titleTheme.accent)}
-                        >
-                          {appLabel}
-                        </span>
-                        <span className="text-muted-foreground/30">•</span>
-                      </>
-                    )}
-                    {t("usage.realTotal", "真实消耗 Tokens")}
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span
-                      className="text-2xl md:text-3xl font-bold tabular-nums tracking-tight leading-none"
-                      title={realTotal.toLocaleString()}
-                    >
-                      {realTotal.toLocaleString()}
-                    </span>
-                    <span className="text-xs text-muted-foreground font-medium bg-muted/40 px-1.5 py-0.5 rounded-md">
-                      ≈ {formatTokensShort(realTotal, lang, 2)}
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span
+                    className="text-[30px] font-bold leading-none tracking-tight text-foreground tabular-nums md:text-[32px]"
+                    title={realTotal.toLocaleString()}
+                  >
+                    {animatedTotal.toLocaleString()}
+                  </span>
+                  <span className="rounded-[6px] border border-border/75 bg-inset px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+                    ≈ {formatTokensShort(realTotal, lang, 2)}
+                  </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-5 bg-background/50 px-4 py-2.5 rounded-xl border border-border/40 shadow-sm">
-                <div className="flex flex-col">
-                  <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
+              {/* Balanced Right KPI Box */}
+              <div className="flex shrink-0 items-center gap-5 self-start rounded-[9px] border border-border/75 bg-inset px-4 py-2.5 md:self-auto">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">
                     {t("usage.totalRequests")}
                   </span>
-                  <span className="font-semibold flex items-center gap-1.5 text-sm tabular-nums">
-                    <Activity className="h-3.5 w-3.5 text-blue-500" />
-                    {requests.toLocaleString()}
+                  <span className="text-[20px] font-semibold leading-tight tracking-tight text-foreground tabular-nums">
+                    {animatedRequests.toLocaleString()}
                   </span>
                 </div>
-                <div className="w-px h-8 bg-border/60" />
-                <div className="flex flex-col">
-                  <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
+                <div className="h-8 w-px bg-border/80" />
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">
                     {t("usage.totalCost")}
                   </span>
-                  <span className="font-semibold text-green-500 text-sm tabular-nums">
-                    {totalCost == null ? "--" : fmtUsd(totalCost, 4)}
+                  <span className="text-[20px] font-semibold leading-tight tracking-tight text-foreground tabular-nums">
+                    {totalCost == null ? "--" : fmtUsd(animatedCost, 2)}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Bottom row: Breakdown and Hit Rate */}
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {/* Bottom row: 5 Clean Bento Breakdown Cells (5 columns from 768px+ / default 1000px window) */}
+            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5">
               <MiniStat
-                icon={<ArrowDownToLine className="h-3.5 w-3.5" />}
                 label={t("usage.freshInput", "新增输入")}
                 value={formatTokensShort(input, lang)}
-                accent="text-blue-500"
+                dotColor="var(--series-input)"
               />
               <MiniStat
-                icon={<ArrowUpFromLine className="h-3.5 w-3.5" />}
-                label={t("usage.output")}
+                label={t("usage.outputTokens", "输出")}
                 value={formatTokensShort(output, lang)}
-                accent="text-purple-500"
+                dotColor="var(--series-output)"
               />
               <MiniStat
-                icon={<Database className="h-3.5 w-3.5" />}
-                label={t("usage.cacheWrite", "缓存写入")}
+                label={t("usage.cacheCreationTokens", "缓存创建")}
                 value={cacheWriteDisplay.value}
-                accent="text-amber-500"
+                dotColor="#a6977b"
                 muted={cacheWriteDisplay.muted}
                 tooltip={cacheWriteDisplay.tooltip}
               />
               <MiniStat
-                icon={<Sparkles className="h-3.5 w-3.5" />}
-                label={t("usage.cacheRead", "缓存命中")}
+                label={t("usage.cacheReadTokens", "缓存命中")}
                 value={formatTokensShort(cacheRead, lang)}
-                accent="text-emerald-500"
+                dotColor="var(--series-cache)"
               />
 
-              <div className="col-span-2 lg:col-span-1 flex flex-col justify-center rounded-xl border border-border/40 bg-background/40 p-3 shadow-sm">
-                <div className="flex items-center justify-between text-[11px] mb-2">
-                  <span className="text-muted-foreground font-medium">
+              <div className="col-span-2 flex flex-col justify-between gap-2 rounded-[8px] border border-border/70 bg-inset px-3 py-2.5 md:col-span-1">
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                  <span className="truncate font-medium text-muted-foreground">
                     {t("usage.cacheHitRate", "缓存命中率")}
                   </span>
-                  <span className="font-bold text-emerald-500 tabular-nums">
+                  <span className="shrink-0 text-xs font-semibold text-foreground tabular-nums">
                     {hitPercentLabel}%
                   </span>
                 </div>
-                <div className="relative h-1.5 rounded-full bg-muted/60 overflow-hidden">
-                  <motion.div
-                    className="absolute inset-y-0 left-0 bg-emerald-500 rounded-full"
-                    initial={{ width: 0 }}
-                    animate={{ width: `${hitPercent}%` }}
-                    transition={{ duration: 0.8, ease: "easeOut" }}
+                <div className="space-y-1">
+                  <div className="relative h-1.5 overflow-hidden rounded-full bg-foreground/[0.08]">
+                    <motion.div
+                      className="absolute inset-y-0 left-0 rounded-full bg-primary shadow-[0_0_10px_rgba(var(--accent-rgb),0.45)]"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${hitPercent}%` }}
+                      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                    />
+                  </div>
+                  <div
+                    className="vernier-ticks opacity-80"
+                    aria-hidden="true"
                   />
                 </div>
               </div>
@@ -361,42 +287,38 @@ export function UsageHero({
 }
 
 interface MiniStatProps {
-  icon: React.ReactNode;
   label: string;
   value: string;
-  accent: string;
+  dotColor: string;
   /** Optional hover tooltip — used to flag protocol-level caveats. */
   tooltip?: string;
   /** Visually de-emphasize the value (e.g. for "N/A" cases). */
   muted?: boolean;
 }
 
-function MiniStat({
-  icon,
-  label,
-  value,
-  accent,
-  tooltip,
-  muted,
-}: MiniStatProps) {
+function MiniStat({ label, value, dotColor, tooltip, muted }: MiniStatProps) {
   return (
     <div
-      className="flex flex-col gap-1 rounded-xl border border-border/40 bg-background/40 p-3 shadow-sm"
+      className="flex flex-col justify-between gap-1.5 rounded-[8px] border border-border/70 bg-inset px-3 py-2.5 transition-colors hover:border-border"
       title={tooltip}
     >
-      <div
-        className={`flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ${accent}`}
-      >
-        {icon}
-        <span className="text-foreground/70 tracking-wide">{label}</span>
-        {tooltip && (
-          <Info className="h-3 w-3 text-muted-foreground/60 shrink-0 ml-auto" />
-        )}
+      <div className="flex items-center justify-between gap-1.5 text-[11px] font-medium text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <span className="truncate">{label}</span>
+          {tooltip && (
+            <Info className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+          )}
+        </span>
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: dotColor }}
+          aria-hidden="true"
+        />
       </div>
       <div
         className={cn(
-          "text-sm font-semibold tabular-nums",
-          muted && "text-muted-foreground/70",
+          "text-base font-semibold leading-tight tracking-tight text-foreground tabular-nums md:text-[17px]",
+          muted && "text-muted-foreground/60",
         )}
       >
         {value}
