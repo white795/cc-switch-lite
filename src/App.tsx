@@ -197,7 +197,7 @@ const isConfigView = (view: View): boolean =>
   view !== "usage" && view !== "sessions" && view !== "settings";
 
 function App() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
 
   const [activeApp, setActiveApp] = useState<ConfigAppId>(getInitialApp);
@@ -245,10 +245,60 @@ function App() {
   }, [currentView]);
 
   const { data: settingsData } = useSettingsQuery();
+  const isWindowsPlatform = isWindows();
   const useAppWindowControls =
     isLinux() && (settingsData?.useAppWindowControls ?? false);
   const dragBarHeight = useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
   const contentTopOffset = dragBarHeight + HEADER_HEIGHT;
+
+  const headerRef = useRef<HTMLElement | null>(null);
+  const navItemRefs = useRef<Record<PrimaryModule, HTMLButtonElement | null>>({
+    config: null,
+    usage: null,
+    sessions: null,
+  });
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [headerFilament, setHeaderFilament] = useState<{
+    x: number;
+    animate: boolean;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const updateHeaderFilament = (animate: boolean) => {
+      const headerEl = headerRef.current;
+      const targetEl = activePrimaryModule
+        ? navItemRefs.current[activePrimaryModule]
+        : currentView === "settings"
+          ? settingsButtonRef.current
+          : null;
+      if (!headerEl || !targetEl) return;
+
+      const headerRect = headerEl.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      if (headerRect.width <= 0 || targetRect.width <= 0) return;
+
+      const centerX = targetRect.left - headerRect.left + targetRect.width / 2;
+      setHeaderFilament((prev) => {
+        if (prev && Math.abs(prev.x - centerX) < 0.5) {
+          return prev;
+        }
+        return { x: centerX, animate: Boolean(prev) && animate };
+      });
+    };
+
+    updateHeaderFilament(true);
+
+    const headerEl = headerRef.current;
+    if (!headerEl || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      updateHeaderFilament(false);
+    });
+    observer.observe(headerEl);
+    return () => observer.disconnect();
+  }, [activePrimaryModule, currentView, i18n.language]);
   const visibleApps = useMemo<VisibleApps>(
     () => ({
       ...DEFAULT_VISIBLE_APPS,
@@ -624,8 +674,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // settingsData 未加载时跳过，避免用 fallback false 覆盖 Rust 侧已设好的装饰状态
-    if (!settingsData) return;
+    // 仅 Linux 支持在设置中动态切换系统装饰；Windows 在 Rust 侧固定无边框，macOS 走 Overlay 标题栏
+    if (!isLinux() || !settingsData) return;
 
     const syncWindowDecorations = async () => {
       try {
@@ -1765,7 +1815,8 @@ function App() {
       )}
 
       <header
-        className="filament-top fixed z-50 w-full border-b border-border/80 bg-chrome/90 backdrop-blur-md transition-colors duration-200"
+        ref={headerRef}
+        className="fixed z-50 w-full border-b border-border/80 bg-chrome/90 backdrop-blur-md transition-colors duration-200"
         {...DRAG_REGION_ATTR}
         style={
           {
@@ -1776,12 +1827,37 @@ function App() {
         }
       >
         <div
-          className="grid h-full grid-cols-[1fr_auto_1fr] items-center gap-2 px-5"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <span
+            className={cn(
+              "header-filament-beam",
+              headerFilament?.animate && "header-filament-beam-animated",
+            )}
+            style={
+              headerFilament
+                ? {
+                    transform: `translate3d(${headerFilament.x - 110}px, 0, 0)`,
+                  }
+                : {
+                    left: "50%",
+                    transform: "translate3d(-50%, 0, 0)",
+                  }
+            }
+          />
+        </div>
+        <div
+          className="relative z-[1] grid h-full grid-cols-[1fr_auto_1fr] items-center gap-2 px-5"
           {...DRAG_REGION_ATTR}
           style={{ ...DRAG_REGION_STYLE } as any}
         >
           {/* Left: Brand Identity */}
-          <div className="flex items-center justify-start">
+          <div
+            className="flex h-full items-center justify-start"
+            {...DRAG_REGION_ATTR}
+            style={{ ...DRAG_REGION_STYLE } as any}
+          >
             <button
               type="button"
               disabled={managementBusy}
@@ -1813,6 +1889,9 @@ function App() {
               return (
                 <button
                   key={mod.id}
+                  ref={(el) => {
+                    navItemRefs.current[mod.id] = el;
+                  }}
                   type="button"
                   disabled={managementBusy}
                   aria-current={isActive ? "page" : undefined}
@@ -1845,10 +1924,18 @@ function App() {
             })}
           </nav>
 
-          {/* Right: Pure Settings Trigger */}
-          <div className="flex items-center justify-end">
-            <div style={{ WebkitAppRegion: "no-drag" } as any}>
+          {/* Right: Pure Settings Trigger (+ Windows Borderless Close Button) */}
+          <div
+            className="flex h-full items-center justify-end"
+            {...DRAG_REGION_ATTR}
+            style={{ ...DRAG_REGION_STYLE } as any}
+          >
+            <div
+              className="flex items-center gap-1"
+              style={{ WebkitAppRegion: "no-drag" } as any}
+            >
               <Button
+                ref={settingsButtonRef}
                 variant="ghost"
                 size="icon"
                 disabled={managementBusy}
@@ -1870,6 +1957,24 @@ function App() {
                   )}
                 />
               </Button>
+              {isWindowsPlatform && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-0.5 h-3.5 w-px bg-border/75"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => void handleWindowClose()}
+                    aria-label={t("header.windowClose")}
+                    title={t("header.windowClose")}
+                    className="h-7 w-7 rounded-[7px] text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </div>

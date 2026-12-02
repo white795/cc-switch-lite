@@ -880,33 +880,29 @@ export function SessionManagerPage({
     () =>
       (
         [
-          ["claude", "Claude Code", "Claude"],
-          ["codex", "Codex", "Codex"],
-          ["agy", t("apps.agy"), "Agy"],
-          ["opencode", "OpenCode", "OpenCode"],
-          ["grokbuild", "Grok Build", "Grok"],
-          ["openclaw", "OpenClaw", "OpenClaw"],
-          ["gemini", "Gemini CLI", "Gemini"],
-          ["mcode", "MiniMax Code", "MiniMax"],
-          ["pi", "Pi", "Pi"],
+          ["claude", "Claude Code"],
+          ["codex", "Codex"],
+          ["agy", t("apps.agy")],
+          ["opencode", "OpenCode"],
+          ["grokbuild", "Grok Build"],
+          ["openclaw", "OpenClaw"],
+          ["gemini", "Gemini CLI"],
+          ["mcode", "MiniMax Code"],
+          ["pi", "Pi"],
         ] as const
       ).filter(([provider]) => visibleApps?.[provider] !== false),
     [t, visibleApps],
   );
 
-  const quickProviderPills = useMemo(() => {
-    const top = providerEntries.slice(0, 3);
-    if (
-      providerFilter !== "all" &&
-      !top.some(([id]) => id === providerFilter)
-    ) {
-      const activeEntry = providerEntries.find(([id]) => id === providerFilter);
-      if (activeEntry) {
-        return [...top.slice(0, 2), activeEntry];
-      }
+  const activeProviderLabel = useMemo(() => {
+    if (providerFilter === "all") {
+      return t("sessionManager.providerFilterAll");
     }
-    return top;
-  }, [providerEntries, providerFilter]);
+    return (
+      providerEntries.find(([provider]) => provider === providerFilter)?.[1] ??
+      getProviderLabel(providerFilter, t)
+    );
+  }, [providerEntries, providerFilter, t]);
 
   const sortedPerformance = useMemo(() => {
     if (!summary.data || summary.data.length === 0) return [];
@@ -968,7 +964,7 @@ export function SessionManagerPage({
         <div className="grid flex-1 min-h-0 overflow-hidden md:grid-cols-[288px_minmax(0,1fr)]">
           {/* Left Sidebar */}
           <aside className="flex min-h-0 min-w-0 flex-col border-r border-border/80 bg-chrome">
-            {/* Persistent Search + Segmented Pill Filter (Preview-Aligned) */}
+            {/* Persistent Search + Collapsible Provider Filter */}
             <div className="shrink-0 space-y-2.5 border-b border-border/75 p-3">
               {/* Persistent Full-Text Search */}
               <div className="relative flex items-center">
@@ -1014,93 +1010,71 @@ export function SessionManagerPage({
                 )}
               </div>
 
-              {/* Segmented Provider Pill Bar + Quiet Utility Controls */}
+              {/* Compact Provider Select + Quiet Utility Controls */}
               <div className="flex items-center justify-between gap-1.5">
-                <div className="flex min-w-0 flex-1 items-center rounded-full border border-border/70 bg-inset/90 p-[2px]">
-                  <button
-                    type="button"
-                    onClick={() => setProviderFilter("all")}
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-1 text-[11px] font-medium leading-none transition-colors",
-                      providerFilter === "all"
-                        ? "bg-elevated text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {t("sessionManager.providerFilterAll")}
-                  </button>
-                  {quickProviderPills.map(
-                    ([provider, _fullLabel, shortLabel]) => {
-                      const isActive = providerFilter === provider;
-                      return (
-                        <button
-                          key={provider}
-                          type="button"
-                          onClick={() => setProviderFilter(provider)}
-                          className={cn(
-                            "min-w-0 truncate rounded-full px-2 py-1 text-[11px] font-medium leading-none transition-colors",
-                            isActive
-                              ? "bg-elevated text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {shortLabel}
-                        </button>
-                      );
-                    },
-                  )}
-
-                  {/* Full Provider Select Trigger (keeps all visible apps accessible + test combobox contract) */}
-                  <Select
-                    value={providerFilter}
-                    onValueChange={(value) =>
-                      setProviderFilter(value as ProviderFilter)
-                    }
-                  >
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <SelectTrigger
-                          className="ml-auto h-5 w-5 shrink-0 justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-elevated/75 hover:text-foreground [&>svg:last-child]:hidden"
-                          aria-label={t(
-                            "sessionManager.providerFilterTooltip",
-                            {
-                              defaultValue: "供应商筛选",
-                            },
-                          )}
-                        >
-                          <ChevronDown className="size-3" />
-                        </SelectTrigger>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {t("sessionManager.providerFilterTooltip", {
+                <Select
+                  value={providerFilter}
+                  onValueChange={(value) =>
+                    setProviderFilter(value as ProviderFilter)
+                  }
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <SelectTrigger
+                        className="h-8 w-auto min-w-0 flex-1 rounded-[8px] border-border/75 bg-inset/85 px-2.5 text-xs shadow-none hover:bg-elevated/60 [&>svg]:size-3.5 [&>svg]:shrink-0"
+                        aria-label={t("sessionManager.providerFilterTooltip", {
                           defaultValue: "供应商筛选",
                         })}
-                        {" · "}
-                        {filteredSessions.length}
-                      </TooltipContent>
-                    </Tooltip>
-                    <SelectContent>
-                      <SelectItem value="all">
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
+                          <ProviderIcon
+                            icon={
+                              providerFilter === "all"
+                                ? "apps"
+                                : getProviderIconName(providerFilter)
+                            }
+                            name={activeProviderLabel}
+                            size={14}
+                            className="shrink-0"
+                          />
+                          <span className="truncate font-medium text-foreground">
+                            {activeProviderLabel}
+                          </span>
+                          <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                            {filteredSessions.length}
+                          </span>
+                        </div>
+                      </SelectTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {t("sessionManager.providerFilterTooltip", {
+                        defaultValue: "供应商筛选",
+                      })}
+                      {" · "}
+                      {filteredSessions.length}
+                    </TooltipContent>
+                  </Tooltip>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      <div className="flex items-center gap-2">
+                        <ProviderIcon icon="apps" name="all" size={14} />
+                        <span>{t("sessionManager.providerFilterAll")}</span>
+                      </div>
+                    </SelectItem>
+                    {providerEntries.map(([provider, label]) => (
+                      <SelectItem key={provider} value={provider}>
                         <div className="flex items-center gap-2">
-                          <ProviderIcon icon="apps" name="all" size={14} />
-                          <span>{t("sessionManager.providerFilterAll")}</span>
+                          <ProviderIcon
+                            icon={getProviderIconName(provider)}
+                            name={label}
+                            size={14}
+                          />
+                          <span>{label}</span>
                         </div>
                       </SelectItem>
-                      {providerEntries.map(([provider, label]) => (
-                        <SelectItem key={provider} value={provider}>
-                          <div className="flex items-center gap-2">
-                            <ProviderIcon
-                              icon={getProviderIconName(provider)}
-                              name={label}
-                              size={14}
-                            />
-                            <span>{label}</span>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                    ))}
+                  </SelectContent>
+                </Select>
 
                 <div className="flex shrink-0 items-center gap-0.5">
                   <Select
@@ -1112,7 +1086,7 @@ export function SessionManagerPage({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <SelectTrigger
-                          className="size-6 justify-center rounded-[6px] border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-elevated/70 hover:text-foreground [&>svg:last-child]:hidden"
+                          className="size-7 justify-center rounded-[6px] border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-elevated/70 hover:text-foreground [&>svg:last-child]:hidden"
                           aria-label={t("sessionManager.viewModeTooltip", {
                             defaultValue: "查看方式",
                           })}
@@ -1162,7 +1136,7 @@ export function SessionManagerPage({
                           variant="ghost"
                           size="icon"
                           className={cn(
-                            "size-6 rounded-[6px] text-muted-foreground hover:text-foreground",
+                            "size-7 rounded-[6px] text-muted-foreground hover:text-foreground",
                             selectionMode &&
                               "border border-primary/40 bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
                           )}
@@ -1203,7 +1177,7 @@ export function SessionManagerPage({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-6 rounded-[6px] text-muted-foreground hover:text-foreground"
+                        className="size-7 rounded-[6px] text-muted-foreground hover:text-foreground"
                         onClick={() => {
                           void refetch();
                           if (hasPerformanceSource) void summary.refetch();

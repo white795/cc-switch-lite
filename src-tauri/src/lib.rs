@@ -1261,6 +1261,9 @@ pub fn run() {
             let settings = crate::settings::get_settings();
             if let Some(window) = app.get_webview_window("main") {
                 // 在窗口首次显示前同步装饰状态，避免前端加载后再切换导致标题栏闪烁
+                // Windows 默认启用无边框模式，由前端顶栏承载拖拽与关闭按钮
+                #[cfg(target_os = "windows")]
+                let _ = window.set_decorations(false);
                 // 仅 Linux 生效：解决 Wayland 下系统窗口按钮不可用的问题
                 #[cfg(target_os = "linux")]
                 let _ = window.set_decorations(!settings.use_app_window_controls);
