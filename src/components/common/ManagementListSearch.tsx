@@ -21,10 +21,13 @@ export function ManagementListSearch({
   className,
 }: ManagementListSearchProps) {
   return (
-    <div role="search" className={cn("relative flex-shrink-0 mb-4", className)}>
+    <div
+      role="search"
+      className={cn("relative mb-3.5 flex-shrink-0", className)}
+    >
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         value={value}
@@ -37,7 +40,7 @@ export function ManagementListSearch({
         }}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        className="pl-9 pr-9"
+        className="pl-8 pr-8"
       />
       {value && (
         <button
@@ -45,9 +48,9 @@ export function ManagementListSearch({
           onClick={() => onValueChange("")}
           aria-label={clearLabel}
           title={clearLabel}
-          className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground"
         >
-          <X aria-hidden="true" className="h-4 w-4" />
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       )}
     </div>

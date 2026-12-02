@@ -54,8 +54,8 @@ export function PromptLibrary({
 
   return (
     <>
-      <div className="mb-4 flex-shrink-0 rounded-xl border border-white/10 px-6 py-4 glass">
-        <div className="text-sm text-muted-foreground">
+      <div className="surface-card mb-3.5 flex-shrink-0 rounded-card px-4 py-2.5">
+        <div className="text-xs text-muted-foreground">
           {t("prompts.count", { count: promptEntries.length })} · {statusText}
         </div>
       </div>

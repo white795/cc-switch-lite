@@ -249,7 +249,7 @@ describe("PromptPanel", () => {
 
     searchFor("harbor");
 
-    const summary = container.querySelector(".glass .text-sm");
+    const summary = container.querySelector(".surface-card .text-xs");
     expect(summary).toHaveTextContent("prompts.count:2");
     expect(summary).toHaveTextContent("prompts.enabledName:Aurora Prompt");
     expect(screen.queryByText("Aurora Prompt")).not.toBeInTheDocument();

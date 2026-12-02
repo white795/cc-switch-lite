@@ -697,7 +697,7 @@ const UnifiedSkillsPanel = React.forwardRef<
             </div>
           ) : (
             <TooltipProvider delayDuration={300}>
-              <div className="rounded-xl border border-border-default overflow-hidden">
+              <div className="surface-card overflow-hidden rounded-card">
                 {filteredSkills.map((skill, index) => (
                   <InstalledSkillListItem
                     key={skill.id}
@@ -803,27 +803,27 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
 
   return (
     <ListItemRow isLast={isLast}>
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm text-foreground truncate">
+          <span className="truncate text-[13px] font-medium text-foreground">
             {skill.name}
           </span>
           {skill.readmeUrl && (
             <button
               type="button"
               onClick={openDocs}
-              className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              className="flex-shrink-0 text-muted-foreground/60 transition-colors hover:text-primary"
             >
               <ExternalLink size={12} />
             </button>
           )}
-          <span className="text-xs text-muted-foreground/50 flex-shrink-0">
+          <span className="flex-shrink-0 font-mono text-[11px] text-muted-foreground/60">
             {sourceLabel}
           </span>
           {hasUpdate && (
             <Badge
               variant="outline"
-              className="shrink-0 text-[10px] px-1.5 py-0 h-4 border-amber-500 text-amber-600 dark:text-amber-400"
+              className="h-4 shrink-0 border-primary/45 bg-primary/10 px-1.5 py-0 text-[11px] text-primary"
             >
               {t("skills.updateAvailable")}
             </Badge>
@@ -831,7 +831,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
         </div>
         {skill.description && (
           <p
-            className="text-xs text-muted-foreground truncate"
+            className="mt-0.5 truncate text-xs text-muted-foreground"
             title={skill.description}
           >
             {skill.description}
@@ -847,7 +847,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
       />
 
       <div
-        className="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="flex flex-shrink-0 items-center gap-0.5 opacity-40 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
         style={hasUpdate ? { opacity: 1 } : undefined}
       >
         {hasUpdate && onUpdate && (
@@ -856,7 +856,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             variant="ghost"
             size="icon"
             className={cn(
-              "h-7 w-7 hover:text-blue-500 hover:bg-blue-100 dark:hover:text-blue-400 dark:hover:bg-blue-500/10",
+              "h-7 w-7 hover:bg-primary/12 hover:text-primary",
               actionsDisabled && !isUpdating && "disabled:opacity-100",
             )}
             onClick={onUpdate}
@@ -864,9 +864,9 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             title={t("skills.update")}
           >
             {isUpdating ? (
-              <Loader2 size={14} className="animate-spin" />
+              <Loader2 size={13} className="animate-spin" />
             ) : (
-              <RefreshCw size={14} />
+              <RefreshCw size={13} />
             )}
           </Button>
         )}
@@ -874,12 +874,12 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
+          className="h-7 w-7 hover:bg-destructive/12 hover:text-destructive disabled:opacity-100"
           onClick={onUninstall}
           disabled={actionsDisabled}
           title={t("skills.uninstall")}
         >
-          <Trash2 size={14} />
+          <Trash2 size={13} />
         </Button>
       </div>
     </ListItemRow>

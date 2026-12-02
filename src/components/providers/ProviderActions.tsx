@@ -96,7 +96,7 @@ export function ProviderActions({
   onSetAsDefault,
 }: ProviderActionsProps) {
   const { t } = useTranslation();
-  const iconButtonClass = "h-8 w-8 p-1";
+  const iconButtonClass = "h-7 w-7 p-0 rounded-[7px]";
 
   // Additive provider membership: providers can coexist in the native config.
   const isAdditiveMode =
@@ -136,8 +136,8 @@ export function ProviderActions({
           disabled: false,
           variant: "secondary" as const,
           className:
-            "bg-gray-200 text-muted-foreground hover:bg-gray-200 hover:text-muted-foreground dark:bg-gray-700 dark:hover:bg-gray-700",
-          icon: <Check className="h-4 w-4" />,
+            "border-border/80 bg-inset text-muted-foreground hover:bg-elevated hover:text-foreground",
+          icon: <Check className="h-3.5 w-3.5 text-primary" />,
           text: t("provider.inUse"),
         };
       }
@@ -145,7 +145,7 @@ export function ProviderActions({
         disabled: false,
         variant: "default" as const,
         className: "",
-        icon: <Play className="h-4 w-4" />,
+        icon: <Play className="h-3.5 w-3.5" />,
         text: t("provider.enable"),
       };
     }
@@ -158,9 +158,9 @@ export function ProviderActions({
           variant: "secondary" as const,
           className: "opacity-40 cursor-not-allowed",
           icon: isInConfig ? (
-            <Minus className="h-4 w-4" />
+            <Minus className="h-3.5 w-3.5" />
           ) : (
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
           ),
           text: isInConfig
             ? t("provider.removeFromConfig", { defaultValue: "移除" })
@@ -173,19 +173,18 @@ export function ProviderActions({
           disabled: isRemovalProtected,
           variant: "secondary" as const,
           className: cn(
-            "bg-orange-100 text-orange-600 hover:bg-orange-200 dark:bg-orange-900/50 dark:text-orange-400 dark:hover:bg-orange-900/70",
+            "border-amber-500/35 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300",
             isRemovalProtected && "opacity-40 cursor-not-allowed",
           ),
-          icon: <Minus className="h-4 w-4" />,
+          icon: <Minus className="h-3.5 w-3.5" />,
           text: t("provider.removeFromConfig", { defaultValue: "移除" }),
         };
       }
       return {
         disabled: false,
         variant: "default" as const,
-        className:
-          "bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700",
-        icon: <Plus className="h-4 w-4" />,
+        className: "",
+        icon: <Plus className="h-3.5 w-3.5" />,
         text:
           appId === "pi"
             ? t("provider.enable", { defaultValue: "启用" })
@@ -198,8 +197,8 @@ export function ProviderActions({
         disabled: true,
         variant: "secondary" as const,
         className:
-          "bg-gray-200 text-muted-foreground hover:bg-gray-200 hover:text-muted-foreground dark:bg-gray-700 dark:hover:bg-gray-700",
-        icon: <Check className="h-4 w-4" />,
+          "border-border/75 bg-inset text-muted-foreground opacity-90 disabled:opacity-90",
+        icon: <Check className="h-3.5 w-3.5 text-primary" />,
         text: t("provider.inUse"),
       };
     }
@@ -208,7 +207,7 @@ export function ProviderActions({
       disabled: false,
       variant: "default" as const,
       className: "",
-      icon: <Play className="h-4 w-4" />,
+      icon: <Play className="h-3.5 w-3.5" />,
       text: t("provider.enable"),
     };
   };
@@ -248,8 +247,8 @@ export function ProviderActions({
           const defaultButtonClassName = cn(
             "w-fit px-2.5",
             isDefaultModel
-              ? "bg-gray-200 text-muted-foreground dark:bg-gray-700 opacity-60 cursor-not-allowed"
-              : "bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700",
+              ? "border-border/75 bg-inset text-muted-foreground opacity-80 cursor-not-allowed"
+              : "",
           );
 
           if (
@@ -339,7 +338,7 @@ export function ProviderActions({
         </Button>
       </span>
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-0.5 opacity-45 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
         <Button
           size="icon"
           variant="ghost"
@@ -352,7 +351,7 @@ export function ProviderActions({
             isReadOnly && "opacity-40 cursor-not-allowed text-muted-foreground",
           )}
         >
-          <Edit className="h-4 w-4" />
+          <Edit className="h-3.5 w-3.5" />
         </Button>
 
         {onDuplicate && (
@@ -363,7 +362,7 @@ export function ProviderActions({
             title={t("provider.duplicate")}
             className={iconButtonClass}
           >
-            <Copy className="h-4 w-4" />
+            <Copy className="h-3.5 w-3.5" />
           </Button>
         )}
 
@@ -379,9 +378,9 @@ export function ProviderActions({
           )}
         >
           {isTesting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Activity className="h-4 w-4" />
+            <Activity className="h-3.5 w-3.5" />
           )}
         </Button>
 
@@ -396,7 +395,7 @@ export function ProviderActions({
               "opacity-40 cursor-not-allowed text-muted-foreground",
           )}
         >
-          <BarChart3 className="h-4 w-4" />
+          <BarChart3 className="h-3.5 w-3.5" />
         </Button>
 
         {onOpenTerminal && (
@@ -405,12 +404,9 @@ export function ProviderActions({
             variant="ghost"
             onClick={onOpenTerminal}
             title={t("provider.openTerminal", "打开终端")}
-            className={cn(
-              iconButtonClass,
-              "hover:text-emerald-600 dark:hover:text-emerald-400",
-            )}
+            className={cn(iconButtonClass, "hover:text-primary")}
           >
-            <Terminal className="h-4 w-4" />
+            <Terminal className="h-3.5 w-3.5" />
           </Button>
         )}
 
@@ -423,11 +419,11 @@ export function ProviderActions({
           title={deleteHint}
           className={cn(
             iconButtonClass,
-            canDelete && "hover:text-red-500 dark:hover:text-red-400",
+            canDelete && "hover:bg-destructive/12 hover:text-destructive",
             !canDelete && "opacity-40 cursor-not-allowed text-muted-foreground",
           )}
         >
-          <Trash2 className="h-4 w-4" />
+          <Trash2 className="h-3.5 w-3.5" />
         </Button>
       </div>
     </div>
