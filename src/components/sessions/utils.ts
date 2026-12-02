@@ -91,6 +91,17 @@ export const formatTimestamp = (value?: number) => {
   return new Date(value).toLocaleString();
 };
 
+export const formatCompactTimestamp = (value?: number) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${mm}/${dd} ${hh}:${min}`;
+};
+
 export const formatRelativeTime = (
   value: number | undefined,
   t: (key: string, options?: Record<string, unknown>) => string,
@@ -130,12 +141,119 @@ export const getProviderIconName = (providerId: string) => {
   return providerId;
 };
 
+// 低饱和渠道状态微点配色（克制区分多工具来源，避免大面积花哨色块）
+export const getProviderDotClass = (providerId: string) => {
+  switch (providerId) {
+    case "claude":
+      return "bg-[#c98a6b]";
+    case "codex":
+      return "bg-[#7aa2f7]";
+    case "agy":
+      return "bg-[#78b7c5]";
+    case "opencode":
+      return "bg-[#9b8ec4]";
+    case "gemini":
+      return "bg-[#7ea6db]";
+    case "grokbuild":
+      return "bg-[#b59f79]";
+    case "pi":
+      return "bg-[#7fb39b]";
+    case "openclaw":
+      return "bg-[#c08b9b]";
+    case "mcode":
+      return "bg-[#9fa8bc]";
+    default:
+      return "bg-muted-foreground/65";
+  }
+};
+
+export interface MessageContentSegment {
+  type: "text" | "code";
+  content: string;
+  language?: string;
+}
+
+/** Split markdown fenced code blocks (```lang ... ```) without extra parser deps. */
+export const splitMessageSegments = (
+  content: string,
+): MessageContentSegment[] => {
+  if (!content.includes("```")) {
+    return [{ type: "text", content }];
+  }
+
+  const segments: MessageContentSegment[] = [];
+  const fenceRegex = /```([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)```/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = fenceRegex.exec(content)) !== null) {
+    if (match.index > lastIndex) {
+      const textPart = content.slice(lastIndex, match.index);
+      if (textPart.trim().length > 0) {
+        segments.push({
+          type: "text",
+          content: textPart.replace(/^\n+|\n+$/g, ""),
+        });
+      }
+    }
+    const lang = match[1]?.trim() || "";
+    const code = match[2].replace(/\n$/, "");
+    segments.push({
+      type: "code",
+      language: lang || undefined,
+      content: code,
+    });
+    lastIndex = fenceRegex.lastIndex;
+  }
+
+  if (lastIndex === 0) {
+    return [{ type: "text", content }];
+  }
+
+  if (lastIndex < content.length) {
+    const tail = content.slice(lastIndex).replace(/^\n+/, "");
+    if (tail.trim().length > 0) {
+      segments.push({ type: "text", content: tail });
+    }
+  }
+
+  return segments.length > 0 ? segments : [{ type: "text", content }];
+};
+
+// 根据 providerId 获取对应的单色等宽短微标
+export const getProviderShortTag = (providerId: string) => {
+  switch (providerId) {
+    case "claude":
+      return "CC";
+    case "codex":
+      return "CX";
+    case "agy":
+      return "AG";
+    case "grokbuild":
+      return "GK";
+    case "opencode":
+      return "OC";
+    case "openclaw":
+      return "CL";
+    case "gemini":
+      return "GM";
+    case "hermes":
+      return "HM";
+    case "pi":
+      return "PI";
+    case "mcode":
+      return "MM";
+    default:
+      return providerId.slice(0, 2).toUpperCase();
+  }
+};
+
 export const getRoleTone = (role: string) => {
   const normalized = role.toLowerCase();
-  if (normalized === "assistant") return "text-blue-500";
-  if (normalized === "user") return "text-emerald-500";
-  if (normalized === "system") return "text-amber-500";
-  if (normalized === "tool") return "text-purple-500";
+  if (normalized === "assistant") return "text-primary";
+  if (normalized === "user") return "text-foreground";
+  if (normalized === "system") return "text-amber-500 dark:text-amber-400";
+  if (normalized === "tool") return "text-muted-foreground";
   return "text-muted-foreground";
 };
 
@@ -244,7 +362,7 @@ export const highlightText = (text: string, query: string): ReactNode => {
           {
             key: i,
             className:
-              "bg-yellow-200/60 dark:bg-yellow-500/30 text-inherit rounded-sm px-0.5",
+              "rounded-sm bg-primary/25 px-0.5 text-foreground ring-1 ring-primary/35",
           },
           part,
         )
