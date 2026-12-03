@@ -24,8 +24,13 @@ import {
   syncModelsDevPricingOnStartup,
 } from "./lib/modelsDevAutoSync";
 import { initializeWindowActivity } from "@/lib/windowActivity";
+import { isWindows } from "@/lib/platform";
 
 installGlobalErrorHandlers();
+
+if (isWindows()) {
+  document.documentElement.classList.add("is-windows");
+}
 
 // 根据平台添加 body class，便于平台特定样式
 try {

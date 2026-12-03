@@ -396,6 +396,10 @@ html {
   overscroll-behavior: none;
 }
 
+html.is-windows {
+  --platform-sans-font: "Microsoft YaHei UI", "Microsoft YaHei";
+}
+
 body {
   @apply m-0 p-0 text-[13px];
   background-color: hsl(var(--background));

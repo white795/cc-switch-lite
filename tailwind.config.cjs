@@ -87,7 +87,7 @@ module.exports = {
       },
       fontFamily: {
         sans: [
-          "-apple-system",
+          "var(--platform-sans-font, -apple-system)",
           "BlinkMacSystemFont",
           '"Segoe UI"',
           "Roboto",
