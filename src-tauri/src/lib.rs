@@ -1490,7 +1490,10 @@ pub fn run() {
             commands::save_stream_check_config,
             // Session manager
             commands::list_sessions,
+            commands::list_sessions_page,
+            commands::get_codex_session_titles,
             commands::get_session_messages,
+            commands::get_session_messages_page,
             commands::get_session_performance,
             commands::delete_session,
             commands::delete_sessions,

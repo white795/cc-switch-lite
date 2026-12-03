@@ -1,6 +1,9 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   useQuery,
+  useInfiniteQuery,
+  type InfiniteData,
+  type QueryClient,
   type UseQueryResult,
   keepPreviousData,
 } from "@tanstack/react-query";
@@ -20,6 +23,11 @@ import type {
 } from "@/types";
 import { usageKeys } from "@/lib/query/usage";
 import { extractErrorMessage } from "@/utils/errorUtils";
+import type {
+  DeleteSessionOptions,
+  SessionPage,
+  MessageCursor,
+} from "@/lib/api/sessions";
 
 const sortProviders = (
   providers: Record<string, Provider>,
@@ -295,22 +303,132 @@ export const useUsageQuery = (
   };
 };
 
-export const useSessionsQuery = () => {
-  return useQuery<SessionMeta[]>({
-    queryKey: ["sessions"],
-    queryFn: async () => sessionsApi.list(),
-    staleTime: 30 * 1000,
+export const useSessionsQuery = (providerId: string, searching: boolean) => {
+  const recent = useInfiniteQuery({
+    queryKey: ["sessions", "recent", providerId],
+    initialPageParam: 50,
+    queryFn: ({ pageParam }) => sessionsApi.listPage(providerId, pageParam),
+    getNextPageParam: (page, _pages, limit) =>
+      page.hasMore ? limit + 50 : undefined,
+    // Each response replaces the loaded prefix, including any new live sessions.
+    maxPages: 1,
+    enabled: !searching,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
   });
+  const history = useQuery<SessionMeta[]>({
+    queryKey: ["sessions", "search"],
+    queryFn: async () => sessionsApi.list(),
+    enabled: searching,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+  });
+  const active = searching ? history : recent;
+  const sessions = searching ? history.data : recent.data?.pages[0].sessions;
+  const titles = useQuery({
+    queryKey: ["sessions", "codexTitles"],
+    queryFn: sessionsApi.getCodexTitles,
+    // SQLite may be locked by Codex. Show the list and load the selected body
+    // while native titles are fetched independently.
+    enabled:
+      !searching &&
+      Boolean(sessions?.some((session) => session.providerId === "codex")),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+  });
+  const data = useMemo(() => {
+    const codexTitles = titles.data;
+    if (searching || !codexTitles) return sessions;
+    return sessions?.map((session) => {
+      const title =
+        session.providerId === "codex"
+          ? codexTitles[session.sessionId]
+          : undefined;
+      return title ? { ...session, title } : session;
+    });
+  }, [sessions, searching, titles.data]);
+  return {
+    data,
+    isLoading: active.isPending,
+    isFetching: active.isFetching,
+    error: active.error,
+    refetch: active.refetch,
+    hasMore: !searching && recent.hasNextPage,
+    isFetchingMore: recent.isFetchingNextPage,
+    fetchMore: recent.fetchNextPage,
+  };
+};
+
+export const removeSessionsFromCache = (
+  queryClient: QueryClient,
+  deleted: DeleteSessionOptions[],
+) => {
+  const keep = (session: SessionMeta) =>
+    !deleted.some(
+      (item) =>
+        item.providerId === session.providerId &&
+        item.sessionId === session.sessionId &&
+        item.sourcePath === session.sourcePath,
+    );
+  queryClient.setQueryData<SessionMeta[]>(["sessions", "search"], (current) =>
+    current?.filter(keep),
+  );
+  queryClient.setQueriesData<InfiniteData<SessionPage>>(
+    { queryKey: ["sessions", "recent"] },
+    (current) =>
+      current && {
+        ...current,
+        pages: current.pages.map((page) => ({
+          ...page,
+          sessions: page.sessions.filter(keep),
+        })),
+      },
+  );
 };
 
 export const useSessionMessagesQuery = (
   providerId?: string,
   sourcePath?: string,
+  lastActiveAt?: number,
 ) => {
-  return useQuery<SessionMessage[]>({
-    queryKey: ["sessionMessages", providerId, sourcePath],
-    queryFn: async () => sessionsApi.getMessages(providerId!, sourcePath!),
-    enabled: Boolean(providerId && sourcePath),
-    staleTime: 30 * 1000,
+  const isPaged = providerId === "codex" || providerId === "claude";
+  const paged = useInfiniteQuery({
+    queryKey: [
+      "sessionMessages",
+      providerId,
+      sourcePath,
+      lastActiveAt,
+      "pages",
+    ],
+    initialPageParam: null as MessageCursor | null,
+    queryFn: ({ pageParam }) =>
+      sessionsApi.getMessagePage(providerId!, sourcePath!, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled: isPaged && Boolean(sourcePath),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
   });
+  const complete = useQuery<SessionMessage[]>({
+    queryKey: ["sessionMessages", providerId, sourcePath, lastActiveAt],
+    queryFn: async () => sessionsApi.getMessages(providerId!, sourcePath!),
+    enabled: !isPaged && Boolean(providerId && sourcePath),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+  });
+  const pagedMessages = useMemo(
+    () => paged.data?.pages.flatMap((page) => page.messages),
+    [paged.data],
+  );
+  const active = isPaged ? paged : complete;
+  return {
+    data: isPaged ? pagedMessages : complete.data,
+    isLoading: active.isLoading,
+    isFetching: active.isFetching,
+    error: active.error,
+    refetch: active.refetch,
+    isPaged,
+    hasMore: isPaged && paged.hasNextPage,
+    isFetchingMore: isPaged && paged.isFetchingNextPage,
+    fetchMore: paged.fetchNextPage,
+  };
 };

@@ -5,6 +5,7 @@ import type { SessionMeta } from "@/types";
 interface UseSessionSearchOptions {
   sessions: SessionMeta[];
   providerFilter: string;
+  enabled: boolean;
 }
 
 interface UseSessionSearchResult {
@@ -18,6 +19,7 @@ interface UseSessionSearchResult {
 export function useSessionSearch({
   sessions,
   providerFilter,
+  enabled,
 }: UseSessionSearchOptions): UseSessionSearchResult {
   const filteredByProvider = useMemo(() => {
     if (providerFilter === "all") return sessions;
@@ -25,6 +27,7 @@ export function useSessionSearch({
   }, [sessions, providerFilter]);
 
   const index = useMemo(() => {
+    if (!enabled) return null;
     const nextIndex = new FlexSearch.Index({
       tokenize: "full",
       resolution: 9,
@@ -45,7 +48,7 @@ export function useSessionSearch({
     });
 
     return nextIndex;
-  }, [filteredByProvider]);
+  }, [filteredByProvider, enabled]);
 
   const search = useCallback(
     (query: string): SessionMeta[] => {
@@ -59,7 +62,7 @@ export function useSessionSearch({
         });
       }
 
-      const results = index.search(needle, {
+      const results = index!.search(needle, {
         limit: filteredByProvider.length,
       }) as number[];
 

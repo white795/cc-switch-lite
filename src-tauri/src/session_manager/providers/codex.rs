@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::fs::{File, Metadata};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -15,8 +15,7 @@ use crate::codex_state_db::codex_state_db_paths;
 use crate::session_manager::{SessionMessage, SessionMeta};
 
 use super::utils::{
-    extract_text, parse_timestamp_to_ms, path_basename, read_head_tail_lines, truncate_summary,
-    TITLE_MAX_CHARS,
+    extract_text, parse_timestamp_to_ms, path_basename, truncate_summary, TITLE_MAX_CHARS,
 };
 
 const PROVIDER_ID: &str = "codex";
@@ -63,7 +62,7 @@ fn scan_sessions_in_roots_with_titles(
     }
 
     let mut sessions = Vec::new();
-    for path in files {
+    for (path, _) in files {
         if let Some(meta) = parse_session_with_titles(&path, thread_titles) {
             sessions.push(meta);
         }
@@ -72,11 +71,28 @@ fn scan_sessions_in_roots_with_titles(
     sessions
 }
 
-fn load_thread_titles() -> HashMap<String, String> {
+pub(crate) fn session_files() -> Vec<(PathBuf, Metadata)> {
+    let mut files = Vec::new();
+    for root in session_roots() {
+        collect_jsonl_files(&root, &mut files);
+    }
+    files
+}
+
+pub(crate) fn load_thread_titles() -> HashMap<String, String> {
     let config_dir = get_codex_config_dir();
     let config_text = read_codex_config_text().unwrap_or_default();
     let db_paths = codex_state_db_paths(&config_dir, &config_text);
     load_thread_titles_from_paths(&config_dir.join(CODEX_SESSION_INDEX_FILENAME), &db_paths)
+        .into_iter()
+        .map(|(id, title)| (id, truncate_summary(&title, TITLE_MAX_CHARS)))
+        .collect()
+}
+
+pub(crate) fn load_index_titles() -> HashMap<String, String> {
+    load_thread_titles_from_session_index(
+        &get_codex_config_dir().join(CODEX_SESSION_INDEX_FILENAME),
+    )
 }
 
 fn load_thread_titles_from_paths(
@@ -211,61 +227,54 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
             Ok(value) => value,
             Err(_) => continue,
         };
-        let value: Value = match serde_json::from_str(&line) {
-            Ok(parsed) => parsed,
-            Err(_) => continue,
-        };
-
-        if value.get("type").and_then(Value::as_str) != Some("response_item") {
-            continue;
+        if let Some(message) = parse_message_line(line.as_bytes()) {
+            messages.push(message);
         }
-
-        let payload = match value.get("payload") {
-            Some(payload) => payload,
-            None => continue,
-        };
-
-        let payload_type = payload.get("type").and_then(Value::as_str).unwrap_or("");
-
-        // Codex uses separate payload types for tool interactions
-        let (role, content) = match payload_type {
-            "message" => {
-                let role = payload
-                    .get("role")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown")
-                    .to_string();
-                let content = payload.get("content").map(extract_text).unwrap_or_default();
-                (role, content)
-            }
-            "function_call" => {
-                let name = payload
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown");
-                ("assistant".to_string(), format!("[Tool: {name}]"))
-            }
-            "function_call_output" => {
-                let output = payload
-                    .get("output")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                ("tool".to_string(), output)
-            }
-            _ => continue,
-        };
-
-        if content.trim().is_empty() {
-            continue;
-        }
-
-        let ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
-
-        messages.push(SessionMessage { role, content, ts });
     }
 
     Ok(messages)
+}
+
+pub(crate) fn parse_message_line(line: &[u8]) -> Option<SessionMessage> {
+    let value: Value = serde_json::from_slice(line).ok()?;
+    if value.get("type").and_then(Value::as_str) != Some("response_item") {
+        return None;
+    }
+    let payload = value.get("payload")?;
+    let (role, content) = match payload.get("type").and_then(Value::as_str) {
+        Some("message") => (
+            payload
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string(),
+            payload.get("content").map(extract_text).unwrap_or_default(),
+        ),
+        Some("function_call") => {
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            ("assistant".to_string(), format!("[Tool: {name}]"))
+        }
+        Some("function_call_output") => (
+            "tool".to_string(),
+            payload
+                .get("output")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        _ => return None,
+    };
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(SessionMessage {
+        role,
+        content,
+        ts: value.get("timestamp").and_then(parse_timestamp_to_ms),
+    })
 }
 
 pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<bool, String> {
@@ -289,7 +298,7 @@ pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<boo
     Ok(true)
 }
 
-fn parse_session(path: &Path) -> Option<SessionMeta> {
+pub(crate) fn parse_session(path: &Path) -> Option<SessionMeta> {
     parse_session_with_titles(path, &HashMap::new())
 }
 
@@ -297,16 +306,29 @@ fn parse_session_with_titles(
     path: &Path,
     thread_titles: &HashMap<String, String>,
 ) -> Option<SessionMeta> {
-    let (head, tail) = read_head_tail_lines(path, 10, 30).ok()?;
+    let mut reader = BufReader::with_capacity(32 * 1024, File::open(path).ok()?);
+    parse_session_reader(path, &mut reader, thread_titles)
+}
 
+fn parse_session_reader(
+    path: &Path,
+    reader: &mut BufReader<File>,
+    thread_titles: &HashMap<String, String>,
+) -> Option<SessionMeta> {
     let mut session_id: Option<String> = None;
     let mut project_dir: Option<String> = None;
     let mut created_at: Option<i64> = None;
     let mut first_user_message: Option<String> = None;
 
-    // Extract metadata and first user message from head lines
-    for line in &head {
-        let value: Value = match serde_json::from_str(line) {
+    // Stop before reading the remaining head or tail of a hidden subagent log.
+    let mut line = String::new();
+    for _ in 0..10 {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let value: Value = match serde_json::from_str(&line) {
             Ok(parsed) => parsed,
             Err(_) => continue,
         };
@@ -359,11 +381,21 @@ fn parse_session_with_titles(
         }
     }
 
+    // Reuse the same handle for the tail instead of reopening a UNC file.
+    let file_len = reader.get_ref().metadata().ok()?.len();
+    let seek_pos = file_len.saturating_sub(16_384);
+    reader.seek(SeekFrom::Start(seek_pos)).ok()?;
+    let tail: Vec<_> = reader
+        .lines()
+        .map_while(Result::ok)
+        .skip(usize::from(seek_pos > 0))
+        .collect();
+
     // Extract last_active_at and summary from tail lines (reverse order)
     let mut last_active_at: Option<i64> = None;
     let mut summary: Option<String> = None;
 
-    for line in tail.iter().rev() {
+    for line in tail.iter().rev().take(30) {
         let value: Value = match serde_json::from_str(line) {
             Ok(parsed) => parsed,
             Err(_) => continue,
@@ -501,11 +533,7 @@ fn infer_session_id_from_filename(path: &Path) -> Option<String> {
     UUID_RE.find(&file_name).map(|mat| mat.as_str().to_string())
 }
 
-fn collect_jsonl_files(root: &Path, files: &mut Vec<PathBuf>) {
-    if !root.exists() {
-        return;
-    }
-
+fn collect_jsonl_files(root: &Path, files: &mut Vec<(PathBuf, Metadata)>) {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(_) => return,
@@ -513,10 +541,19 @@ fn collect_jsonl_files(root: &Path, files: &mut Vec<PathBuf>) {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        let Ok(metadata) = entry.metadata().and_then(|metadata| {
+            if metadata.is_symlink() {
+                std::fs::metadata(&path)
+            } else {
+                Ok(metadata)
+            }
+        }) else {
+            continue;
+        };
+        if metadata.is_dir() {
             collect_jsonl_files(&path, files);
         } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
-            files.push(path);
+            files.push((path, metadata));
         }
     }
 }
@@ -784,6 +821,8 @@ mod tests {
 
     #[test]
     fn parse_session_skips_subagent_sessions() {
+        use std::io::Write;
+
         let temp = tempdir().expect("tempdir");
         let path = temp.path().join("session.jsonl");
         std::fs::write(
@@ -796,6 +835,34 @@ mod tests {
         .expect("write");
 
         assert!(parse_session(&path).is_none());
+
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(&vec![b'x'; 1024 * 1024]).unwrap();
+        drop(file);
+        let mut reader = BufReader::with_capacity(32 * 1024, File::open(&path).unwrap());
+        assert!(parse_session_reader(&path, &mut reader, &HashMap::new()).is_none());
+        assert!(reader.get_mut().stream_position().unwrap() <= 32 * 1024);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discovery_preserves_linked_directories_and_file_metadata() {
+        let temp = tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        write_codex_session(&logs.join("linked.jsonl"), "linked-id", "Linked session");
+        let root = temp.path().join("sessions");
+        std::fs::create_dir(&root).unwrap();
+        std::os::unix::fs::symlink(&logs, root.join("linked")).unwrap();
+
+        let mut files = Vec::new();
+        collect_jsonl_files(&root, &mut files);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].1.len(), files[0].0.metadata().unwrap().len());
+        assert_eq!(parse_session(&files[0].0).unwrap().session_id, "linked-id");
     }
 
     #[test]

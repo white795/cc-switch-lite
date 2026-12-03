@@ -29,6 +29,7 @@ import {
   useDeleteSessionMutation,
   useSessionMessagesQuery,
   useSessionsQuery,
+  removeSessionsFromCache,
 } from "@/lib/query";
 import { piApi, sessionsApi } from "@/lib/api";
 import type { SessionMeta, VisibleApps } from "@/types";
@@ -213,11 +214,21 @@ export function SessionManagerPage({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data, isLoading, refetch } = useSessionsQuery();
-  const sessions = data ?? [];
   const [providerFilter, setProviderFilter] = useState<ProviderFilter>(
     appId as ProviderFilter,
   );
+  const [search, setSearch] = useState("");
+  const {
+    data,
+    isLoading,
+    isFetching,
+    error: listError,
+    refetch,
+    hasMore,
+    isFetchingMore,
+    fetchMore,
+  } = useSessionsQuery(providerFilter, Boolean(search.trim()));
+  const sessions = data ?? [];
   const piSessionDiscovery = useQuery({
     queryKey: piKeys.sessionDiscovery,
     queryFn: () => piApi.getSessionDiscovery(),
@@ -243,7 +254,6 @@ export function SessionManagerPage({
   const isMountedRef = useRef(true);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [search, setSearch] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -286,10 +296,11 @@ export function SessionManagerPage({
     }
   }, [providerFilter, visibleApps]);
 
-  // 使用 FlexSearch 全文搜索
+  // Only build the full metadata index while searching.
   const { search: searchSessions } = useSessionSearch({
     sessions,
     providerFilter,
+    enabled: Boolean(search.trim()),
   });
 
   const filteredSessions = useMemo(() => {
@@ -337,7 +348,8 @@ export function SessionManagerPage({
   }, [expandedDirectoryGroups, expandedProviderGroups]);
 
   useEffect(() => {
-    if (isLoading) return;
+    // A partial page cannot prove that a saved group no longer exists.
+    if (isLoading || hasMore || providerFilter !== "all") return;
 
     setExpandedProviderGroups((current) =>
       filterSetToAllowedValues(current, validGroupExpansionKeys.providerIds),
@@ -345,9 +357,10 @@ export function SessionManagerPage({
     setExpandedDirectoryGroups((current) =>
       filterSetToAllowedValues(current, validGroupExpansionKeys.directoryKeys),
     );
-  }, [isLoading, validGroupExpansionKeys]);
+  }, [isLoading, hasMore, providerFilter, validGroupExpansionKeys]);
 
   useEffect(() => {
+    if (isLoading) return;
     if (filteredSessions.length === 0) {
       setSelectedKey(null);
       return;
@@ -360,7 +373,7 @@ export function SessionManagerPage({
     if (!exists) {
       setSelectedKey(getSessionKey(filteredSessions[0]));
     }
-  }, [filteredSessions, selectedKey]);
+  }, [filteredSessions, selectedKey, isLoading]);
 
   const selectedSession = useMemo(() => {
     if (!selectedKey) return null;
@@ -380,11 +393,21 @@ export function SessionManagerPage({
           defaultValue: "列表",
         });
 
-  const { data: messages = [], isLoading: isLoadingMessages } =
-    useSessionMessagesQuery(
-      selectedSession?.providerId,
-      selectedSession?.sourcePath,
-    );
+  const {
+    data: messages = [],
+    isLoading: isLoadingMessages,
+    isFetching: isFetchingMessages,
+    isFetchingMore: isFetchingMoreMessages,
+    error: messagesError,
+    refetch: refetchMessages,
+    isPaged: hasPagedMessages,
+    hasMore: hasMoreMessages,
+    fetchMore: fetchMoreMessages,
+  } = useSessionMessagesQuery(
+    selectedSession?.providerId,
+    selectedSession?.sourcePath,
+    selectedSession?.lastActiveAt,
+  );
   const deleteSessionMutation = useDeleteSessionMutation();
   const hasPerformanceSource =
     !!selectedSession?.sourcePath &&
@@ -396,7 +419,8 @@ export function SessionManagerPage({
       selectedSession?.sourcePath,
       selectedSession?.lastActiveAt,
     ],
-    enabled: hasPerformanceSource,
+    enabled: hasPerformanceSource && !hasPagedMessages,
+    staleTime: 5 * 60 * 1000,
     queryFn: () =>
       sessionsApi.getPerformance(
         selectedSession!.providerId,
@@ -432,6 +456,7 @@ export function SessionManagerPage({
   }, [selectedKey]);
 
   useEffect(() => {
+    if (isLoading) return;
     const validKeys = new Set(
       sessions.map((session) => getSessionKey(session)),
     );
@@ -447,7 +472,7 @@ export function SessionManagerPage({
       });
       return changed ? next : current;
     });
-  }, [sessions]);
+  }, [sessions, isLoading]);
 
   const isCodexSession = selectedSession?.providerId === "codex";
 
@@ -577,14 +602,10 @@ export function SessionManagerPage({
         .filter((result) => !result.success)
         .map((result) => result.error || t("common.unknown"));
 
-      if (deletedKeys.length > 0) {
-        const deletedKeySet = new Set(deletedKeys);
-        queryClient.setQueryData<SessionMeta[]>(["sessions"], (current) =>
-          (current ?? []).filter(
-            (session) => !deletedKeySet.has(getSessionKey(session)),
-          ),
-        );
-      }
+      removeSessionsFromCache(
+        queryClient,
+        results.filter((result) => result.success),
+      );
 
       results
         .filter((result) => result.success)
@@ -653,7 +674,7 @@ export function SessionManagerPage({
   );
 
   useEffect(() => {
-    if (!selectionMode) return;
+    if (!selectionMode || isLoading) return;
 
     const visibleKeys = new Set(
       deletableFilteredSessions.map((session) => getSessionKey(session)),
@@ -673,7 +694,7 @@ export function SessionManagerPage({
 
       return changed ? next : current;
     });
-  }, [deletableFilteredSessions, selectionMode]);
+  }, [deletableFilteredSessions, selectionMode, isLoading]);
 
   const allFilteredSelected =
     deletableFilteredSessions.length > 0 &&
@@ -1042,6 +1063,7 @@ export function SessionManagerPage({
                           </span>
                           <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
                             {filteredSessions.length}
+                            {hasMore ? "+" : ""}
                           </span>
                         </div>
                       </SelectTrigger>
@@ -1052,6 +1074,7 @@ export function SessionManagerPage({
                       })}
                       {" · "}
                       {filteredSessions.length}
+                      {hasMore ? "+" : ""}
                     </TooltipContent>
                   </Tooltip>
                   <SelectContent>
@@ -1179,8 +1202,23 @@ export function SessionManagerPage({
                         size="icon"
                         className="size-7 rounded-[6px] text-muted-foreground hover:text-foreground"
                         onClick={() => {
-                          void refetch();
-                          if (hasPerformanceSource) void summary.refetch();
+                          void queryClient.invalidateQueries({
+                            queryKey: ["sessions"],
+                          });
+                          if (selectedSession?.sourcePath) {
+                            void queryClient.invalidateQueries({
+                              queryKey: [
+                                "sessionMessages",
+                                selectedSession.providerId,
+                                selectedSession.sourcePath,
+                              ],
+                            });
+                          }
+                          if (
+                            hasPerformanceSource &&
+                            (!hasPagedMessages || summary.data !== undefined)
+                          )
+                            void summary.refetch();
                         }}
                       >
                         <RefreshCw className="size-3.5" />
@@ -1194,7 +1232,8 @@ export function SessionManagerPage({
               {listViewMode === "grouped" && (
                 <div className="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground">
                   <span className="tabular-nums">
-                    {filteredSessions.length}{" "}
+                    {filteredSessions.length}
+                    {hasMore ? "+" : ""}{" "}
                     {t("sessionManager.sessionsUnit", {
                       defaultValue: "条会话",
                     })}
@@ -1281,13 +1320,29 @@ export function SessionManagerPage({
             )}
 
             {/* Session List Scroll Area */}
-            <ScrollArea className="flex-1 min-h-0">
+            <ScrollArea
+              className="flex-1 min-h-0"
+              onScrollCapture={(event) => {
+                const viewport = event.target as HTMLElement;
+                if (
+                  hasMore &&
+                  !isFetching &&
+                  !listError &&
+                  viewport.scrollHeight -
+                    viewport.scrollTop -
+                    viewport.clientHeight <
+                    160
+                ) {
+                  void fetchMore({ cancelRefetch: false });
+                }
+              }}
+            >
               <div className="p-2">
                 {isLoading ? (
                   <div className="flex items-center justify-center py-12">
                     <RefreshCw className="size-4 animate-spin text-muted-foreground" />
                   </div>
-                ) : filteredSessions.length === 0 ? (
+                ) : filteredSessions.length === 0 && !listError ? (
                   <div className="flex flex-col items-center justify-center py-12 text-center">
                     <MessageSquare className="mb-2 size-7 text-muted-foreground/35" />
                     <p className="text-xs text-muted-foreground">
@@ -1447,6 +1502,61 @@ export function SessionManagerPage({
                     )}
                   </div>
                 )}
+                {listError && (
+                  <div
+                    role="alert"
+                    className="px-2 py-3 text-xs text-destructive"
+                  >
+                    {t("sessionManager.loadFailed")}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void refetch()}
+                    >
+                      {t("common.refresh")}
+                    </Button>
+                  </div>
+                )}
+                {hasMore && (
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      "mt-2 w-full gap-2 text-xs",
+                      isFetching &&
+                        "sticky bottom-0 z-10 bg-chrome text-foreground disabled:opacity-100",
+                    )}
+                    aria-live="polite"
+                    disabled={isFetching}
+                    onClick={() => void fetchMore({ cancelRefetch: false })}
+                  >
+                    {isFetching ? (
+                      <RefreshCw
+                        className="size-3.5 animate-spin text-primary"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    )}
+                    {isFetchingMore
+                      ? t("sessionManager.loadingMore")
+                      : isFetching
+                        ? t("sessionManager.loadingSessions")
+                        : t("sessionManager.loadMore", {
+                            count: sessions.length,
+                          })}
+                  </Button>
+                )}
+                {!isLoading &&
+                  !listError &&
+                  !hasMore &&
+                  filteredSessions.length > 0 && (
+                    <p
+                      role="status"
+                      className="py-3 text-center text-xs text-muted-foreground"
+                    >
+                      {t("sessionManager.allLoaded")}
+                    </p>
+                  )}
               </div>
             </ScrollArea>
           </aside>
@@ -1707,6 +1817,20 @@ export function SessionManagerPage({
                           </Popover>
                         );
                       })()
+                    ) : hasPagedMessages &&
+                      hasPerformanceSource &&
+                      summary.data === undefined ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[11px] text-muted-foreground"
+                        disabled={summary.isFetching}
+                        onClick={() => void summary.refetch()}
+                      >
+                        {summary.isFetching
+                          ? t("common.loading")
+                          : t("sessionManager.loadPerformance")}
+                      </Button>
                     ) : hasPerformanceSource && summary.data?.length === 0 ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-border/65 bg-inset/60 px-2.5 py-0.5 text-[11px] text-muted-foreground/80 tabular-nums">
                         <span
@@ -1785,12 +1909,26 @@ export function SessionManagerPage({
                   <div
                     ref={scrollContainerRef}
                     className="flex-1 min-w-0 overflow-y-auto px-6 py-5"
+                    onScroll={(event) => {
+                      const viewport = event.currentTarget;
+                      if (
+                        hasMoreMessages &&
+                        !isFetchingMessages &&
+                        !messagesError &&
+                        viewport.scrollHeight -
+                          viewport.scrollTop -
+                          viewport.clientHeight <
+                          160
+                      ) {
+                        void fetchMoreMessages({ cancelRefetch: false });
+                      }
+                    }}
                   >
                     {isLoadingMessages ? (
                       <div className="flex items-center justify-center py-12">
                         <RefreshCw className="size-4 animate-spin text-muted-foreground" />
                       </div>
-                    ) : messages.length === 0 ? (
+                    ) : messages.length === 0 && !messagesError ? (
                       <div className="flex flex-col items-center justify-center py-12 text-center">
                         <MessageSquare className="mb-2 size-7 text-muted-foreground/40" />
                         <p className="text-xs text-muted-foreground">
@@ -1827,6 +1965,67 @@ export function SessionManagerPage({
                         ))}
                       </div>
                     )}
+                    {messagesError && (
+                      <div
+                        role="alert"
+                        className="py-3 text-xs text-destructive"
+                      >
+                        {t("sessionManager.loadFailed")}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void refetchMessages()}
+                        >
+                          {t("common.refresh")}
+                        </Button>
+                      </div>
+                    )}
+                    {hasMoreMessages && (
+                      <Button
+                        variant="outline"
+                        className={cn(
+                          "mt-3 w-full gap-2 text-xs",
+                          isFetchingMessages &&
+                            "sticky bottom-0 z-10 bg-background text-foreground disabled:opacity-100",
+                        )}
+                        aria-live="polite"
+                        disabled={isFetchingMessages}
+                        onClick={() =>
+                          void fetchMoreMessages({ cancelRefetch: false })
+                        }
+                      >
+                        {isFetchingMessages ? (
+                          <RefreshCw
+                            className="size-3.5 animate-spin text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ChevronDown
+                            className="size-3.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {isFetchingMoreMessages
+                          ? t("sessionManager.loadingMore")
+                          : isFetchingMessages
+                            ? t("sessionManager.loadingMessages")
+                            : t("sessionManager.loadMoreMessages", {
+                                count: messages.length,
+                              })}
+                      </Button>
+                    )}
+                    {hasPagedMessages &&
+                      !isLoadingMessages &&
+                      !messagesError &&
+                      !hasMoreMessages &&
+                      messages.length > 0 && (
+                        <p
+                          role="status"
+                          className="py-3 text-center text-xs text-muted-foreground"
+                        >
+                          {t("sessionManager.allLoaded")}
+                        </p>
+                      )}
                   </div>
 
                   {/* Floating Transparent Right TOC Rail */}

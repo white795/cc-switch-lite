@@ -132,7 +132,27 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/open_external`, () => success(true)),
 
   http.post(`${TAURI_ENDPOINT}/list_sessions`, () => success(listSessions())),
+  http.post(`${TAURI_ENDPOINT}/list_sessions_page`, async ({ request }) => {
+    const { providerId, limit } = await withJson<{
+      providerId: string;
+      limit: number;
+    }>(request);
+    const sessions = listSessions()
+      .filter(
+        (session) => providerId === "all" || session.providerId === providerId,
+      )
+      .sort(
+        (a, b) =>
+          (b.lastActiveAt ?? b.createdAt ?? 0) -
+          (a.lastActiveAt ?? a.createdAt ?? 0),
+      );
+    return success({
+      sessions: sessions.slice(0, limit),
+      hasMore: sessions.length > limit,
+    });
+  }),
   http.post(`${TAURI_ENDPOINT}/get_session_performance`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/get_codex_session_titles`, () => success({})),
 
   http.post(`${TAURI_ENDPOINT}/get_session_messages`, async ({ request }) => {
     const { providerId, sourcePath } = await withJson<{
@@ -141,6 +161,25 @@ export const handlers = [
     }>(request);
     return success(getSessionMessages(providerId, sourcePath));
   }),
+
+  http.post(
+    `${TAURI_ENDPOINT}/get_session_messages_page`,
+    async ({ request }) => {
+      const { providerId, sourcePath, cursor } = await withJson<{
+        providerId: string;
+        sourcePath: string;
+        cursor: { offset: number; fileSize: number } | null;
+      }>(request);
+      const messages = getSessionMessages(providerId, sourcePath);
+      const offset = cursor?.offset ?? 0;
+      const fileSize = cursor?.fileSize ?? messages.length;
+      const next = Math.min(offset + 20, fileSize);
+      return success({
+        messages: messages.slice(offset, next),
+        nextCursor: next < fileSize ? { offset: next, fileSize } : null,
+      });
+    },
+  ),
 
   http.post(`${TAURI_ENDPOINT}/delete_session`, async ({ request }) => {
     const { providerId, sessionId, sourcePath } = await withJson<{

@@ -13,6 +13,21 @@ export interface DeleteSessionResult extends DeleteSessionOptions {
   error?: string;
 }
 
+export interface SessionPage {
+  sessions: SessionMeta[];
+  hasMore: boolean;
+}
+
+export interface MessageCursor {
+  offset: number;
+  fileSize: number;
+}
+
+export interface MessagePage {
+  messages: SessionMessage[];
+  nextCursor: MessageCursor | null;
+}
+
 export const sessionsApi = {
   getPerformance(
     providerId: string,
@@ -22,6 +37,26 @@ export const sessionsApi = {
   },
   async list(): Promise<SessionMeta[]> {
     return await invoke("list_sessions");
+  },
+
+  listPage(providerId: string, limit: number): Promise<SessionPage> {
+    return invoke("list_sessions_page", { providerId, limit });
+  },
+
+  getCodexTitles(): Promise<Record<string, string>> {
+    return invoke("get_codex_session_titles");
+  },
+
+  getMessagePage(
+    providerId: string,
+    sourcePath: string,
+    cursor: MessageCursor | null,
+  ): Promise<MessagePage> {
+    return invoke("get_session_messages_page", {
+      providerId,
+      sourcePath,
+      cursor,
+    });
   },
 
   async getMessages(
