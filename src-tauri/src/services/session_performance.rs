@@ -80,6 +80,26 @@ struct Sample {
     mixed_service_tiers: bool,
 }
 
+impl Sample {
+    fn request_timing(
+        &self,
+        app: &str,
+        request_id: &str,
+        text: Option<TextTiming>,
+    ) -> Option<SessionTiming> {
+        // Codex latency belongs to the completed turn's last billed request.
+        if app == "codex" && self.last_request.as_deref() != Some(request_id) {
+            return None;
+        }
+        let mut timing = self.timing.clone();
+        if app == "codex" {
+            timing.output_tokens = text.map_or(0, |s| s.tokens);
+            timing.generation_ms = text.map(|s| s.ms);
+        }
+        Some(timing)
+    }
+}
+
 impl FileTimings {
     pub(super) fn add(
         &mut self,
@@ -523,14 +543,7 @@ pub fn enrich_logs(logs: &mut [super::usage_stats::RequestLogDetail]) {
         .collect();
     let mut found = HashMap::new();
     visit_requests(&keys, |key, app, sample, text, _| {
-        let timing = sample.map(|sample| {
-            let mut timing = sample.timing.clone();
-            if app == "codex" {
-                timing.output_tokens = text.map_or(0, |s| s.tokens);
-                timing.generation_ms = text.map(|s| s.ms);
-            }
-            timing
-        });
+        let timing = sample.and_then(|sample| sample.request_timing(app, &key.id, text));
         found.insert(key.id.clone(), timing);
     });
     for log in logs {
@@ -627,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_pairs_visible_text_with_its_billed_response_and_keeps_turn_latency() {
+    fn codex_only_displays_completed_turn_timing_on_the_last_billed_request() {
         let temp = tempfile::tempdir().unwrap();
         let thread = "00000000-0000-4000-8000-000000000111";
         let path = temp.path().join(format!("rollout-{thread}.jsonl"));
@@ -640,21 +653,22 @@ mod tests {
         emit("event_msg", json!({"type":"turn_aborted"}));
         emit("event_msg", json!({"type":"task_started","turn_id":"turn"}));
         emit("turn_context", json!({"turn_id":"turn","model":"m"}));
-        for (kind, start, end, visible, output) in [
-            ("Reasoning", 1000, 1001, None, 2908),
-            ("AgentMessage", 2000, 5937, Some(226), 743),
+        for (id, kind, start, end, visible, output) in [
+            ("reasoning", "Reasoning", 1000, 1001, None, 2908),
+            ("intermediate", "AgentMessage", 1500, 1800, Some(12), 120),
+            ("final", "AgentMessage", 2000, 5937, Some(226), 743),
         ] {
             emit(
                 "event_msg",
                 json!({"type":"thread_settings_applied","thread_id":thread,"thread_settings":{"service_tier":if kind == "Reasoning" {"priority"} else {"default"}}}),
             );
             let usage = json!({"input_tokens":1,"output_tokens":output});
-            let item = json!({"type":"item_completed","thread_id":thread,"turn_id":"turn","started_at_ms":start,"completed_at_ms":end,"content_token_count":visible,"item":{"id":kind,"type":kind}});
+            let item = json!({"type":"item_completed","thread_id":thread,"turn_id":"turn","started_at_ms":start,"completed_at_ms":end,"content_token_count":visible,"item":{"id":id,"type":kind}});
             emit("event_msg", item.clone());
             emit("event_msg", item);
             emit(
                 "token_usage_record",
-                json!({"thread_id":thread,"turn_id":"turn","response_id":kind,"usage":usage}),
+                json!({"thread_id":thread,"turn_id":"turn","response_id":id,"usage":usage}),
             );
             emit(
                 "event_msg",
@@ -665,17 +679,24 @@ mod tests {
             "event_msg",
             json!({"type":"item_completed","thread_id":thread,"turn_id":"turn","started_at_ms":5000,"completed_at_ms":9000,"item":{"type":"CommandExecution"}}),
         );
+        let unfinished = session_usage_codex::performance_file(&path).unwrap();
+        assert_eq!(unfinished.requests.len(), 3);
+        assert!(unfinished.samples.is_empty());
+        assert!(unfinished
+            .requests
+            .values()
+            .all(|request| request.timing.is_none()));
         emit(
             "event_msg",
             json!({"type":"task_complete","turn_id":"turn","duration_ms":9000,"time_to_first_token_ms":1000}),
         );
         let data = session_usage_codex::performance_file(&path).unwrap();
-        assert_eq!((data.requests.len(), data.samples.len()), (2, 1));
+        assert_eq!((data.requests.len(), data.samples.len()), (3, 1));
         let sample = &data.samples[0];
         assert!(sample.mixed_service_tiers);
         assert_eq!(
             sample.last_request,
-            Some(format!("codex_session:thread-v1:{thread}:2"))
+            Some(format!("codex_session:thread-v1:{thread}:3"))
         );
         assert_eq!(
             (
@@ -683,7 +704,7 @@ mod tests {
                 sample.timing.generation_ms,
                 sample.timing.output_tokens
             ),
-            (Some(1000), Some(3937), 226)
+            (Some(1000), Some(4237), 238)
         );
         assert!(
             data.requests[&format!("codex_session:thread-v1:{thread}:1")]
@@ -692,12 +713,33 @@ mod tests {
                 .1
                 .is_none()
         );
-        let text = data.requests[&format!("codex_session:thread-v1:{thread}:2")]
+        let text = data.requests[&format!("codex_session:thread-v1:{thread}:3")]
             .timing
             .unwrap()
             .1
             .unwrap();
         assert_eq!((text.tokens, text.ms), (226, 3937));
+        for index in 1..=3 {
+            let id = format!("codex_session:thread-v1:{thread}:{index}");
+            let text = data.requests[&id].timing.unwrap().1;
+            let timing = sample.request_timing("codex", &id, text);
+            if index != 3 {
+                assert!(timing.is_none());
+            } else {
+                let timing = timing.unwrap();
+                assert_eq!(timing.elapsed_ms, Some(9000));
+                assert_eq!(timing.first_token_ms, Some(1000));
+                assert_eq!(timing.generation_ms, Some(3937));
+                assert_eq!(timing.output_tokens, 226);
+            }
+        }
+        let last_without_text = sample
+            .request_timing("codex", sample.last_request.as_deref().unwrap(), None)
+            .unwrap();
+        assert_eq!(last_without_text.elapsed_ms, Some(9000));
+        assert_eq!(last_without_text.first_token_ms, Some(1000));
+        assert_eq!(last_without_text.generation_ms, None);
+        assert_eq!(last_without_text.output_tokens, 0);
         assert_eq!(
             data.requests[&format!("codex_session:thread-v1:{thread}:1")].service_tier,
             Some(CodexServiceTier::Priority)
