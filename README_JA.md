@@ -1,3 +1,5 @@
+> 上流版の参考資料です。Lite の機能・配布方法は [English](README.md) / [简体中文](README_ZH.md) を参照してください。
+
 <div align="center">
 
 # CC Switch

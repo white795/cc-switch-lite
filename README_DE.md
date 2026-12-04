@@ -1,3 +1,5 @@
+> Referenzdokumentation des Upstream-Projekts. Aktuelle Lite-Funktionen und Downloads: [English](README.md) / [简体中文](README_ZH.md).
+
 <div align="center">
 
 # CC Switch
