@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "Official subscription",
+    "nativeLoginDescription": "Uses Antigravity’s native Google sign-in. Accounts and subscriptions are managed in Antigravity."
+  },
   "performance": {
     "timeAndFirst": "Duration / first token",
     "turn": "Turn",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "No restorable migration backup for the current Codex directory",
     "unifyCodexHistoryRestoreSkippedToggleOn": "Unified session history was re-enabled; restore skipped",
     "appVisibility": {
-      "title": "Homepage Display",
-      "description": "Choose which apps to show on the homepage",
+      "title": "App visibility",
+      "description": "Choose apps shown in Config and in the Sessions and Usage filters. Keep at least one configurable app enabled. Hiding an app does not stop scanning or exclude its history from All.",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",
@@ -920,7 +924,13 @@
       "defaultCostMultiplierRequired": "Default multiplier is required",
       "defaultCostMultiplierInvalid": "Invalid multiplier format"
     },
-    "saveFailedGeneric": "Save failed, please try again"
+    "saveFailedGeneric": "Save failed, please try again",
+    "accentColor": "Accent Color",
+    "accentColorHint": "Single unified accent applied across all modules and apps.",
+    "accentSteel": "Steel Blue",
+    "accentSilver": "Pure Silver",
+    "accentAmber": "Champagne Amber",
+    "accentCoral": "Terracotta Coral"
   },
   "apps": {
     "claude": "Claude",
@@ -1122,6 +1132,12 @@
     "deleteSelected": "Delete",
     "batchDeleting": "Deleting...",
     "loadingSessions": "Loading sessions...",
+    "loadMore": "Load older sessions ({{count}} loaded)",
+    "loadMoreMessages": "Load more messages ({{count}} loaded)",
+    "loadingMore": "Loading more…",
+    "allLoaded": "Everything is loaded",
+    "loadPerformance": "Load performance statistics",
+    "loadFailed": "Could not load sessions. Please retry.",
     "noSessions": "No sessions found",
     "piRelativeSessionDir": "Pi sessionDir is relative to the directory where Pi is launched, so a global browser cannot enumerate it safely. Set an absolute sessionDir to browse all Pi sessions here:",
     "piDiscoveryUnavailable": "Pi sessions could not be inspected: {{error}}",
@@ -1734,10 +1750,12 @@
     "provider": "Provider",
     "billingModel": "Billing Model",
     "inputTokens": "Input",
+    "inputAndCache": "Input / Cache",
     "outputTokens": "Output",
     "cacheReadTokens": "Cache Hit",
     "cacheCreationTokens": "Cache Creation",
     "timingInfo": "Duration/TTFT",
+    "timingAndSpeed": "Duration / TTFT · Speed",
     "status": "Status",
     "multiplier": "Multiplier",
     "requestModel": "Request Model",
@@ -3262,5 +3280,21 @@
     "expiredHint": "Run the {{tool}} command to refresh your login",
     "queryFailed": "Query failed",
     "refresh": "Refresh"
+  },
+  "nav": {
+    "config": "Config",
+    "usage": "Usage",
+    "sessions": "Sessions",
+    "providers": "Providers",
+    "mcp": "MCP",
+    "skills": "Skills",
+    "prompts": "Prompts",
+    "workspace": "Workspace",
+    "env": "Env",
+    "tools": "Tools",
+    "agents": "Agents",
+    "memory": "Memory",
+    "openWebUI": "WebUI",
+    "backToSkills": "Back to Skills"
   }
 }

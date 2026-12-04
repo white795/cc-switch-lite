@@ -9,6 +9,7 @@ import {
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UsageDashboard } from "@/components/usage/UsageDashboard";
+import { DEFAULT_VISIBLE_APPS } from "@/config/appConfig";
 
 const useProviderStatsMock = vi.hoisted(() => vi.fn());
 const useModelStatsMock = vi.hoisted(() => vi.fn());
@@ -16,7 +17,8 @@ const usageHeroMock = vi.hoisted(() => vi.fn());
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
+    t: (key: string, fallback?: string | { defaultValue?: string }) =>
+      typeof fallback === "string" ? fallback : (fallback?.defaultValue ?? key),
     i18n: {
       resolvedLanguage: "en",
       language: "en",
@@ -129,6 +131,33 @@ describe("UsageDashboard", () => {
     expect(useProviderStatsMock).toHaveBeenLastCalledWith(
       expect.anything(),
       { appType: "agy" },
+      expect.anything(),
+    );
+  });
+
+  it("hides disabled app filters and returns a hidden selection to the full usage scope", () => {
+    renderDashboard({
+      initialApp: "agy",
+      visibleApps: { ...DEFAULT_VISIBLE_APPS, agy: false, codex: false },
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "usage.appFilter.agy" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "usage.appFilter.codex" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "usage.appFilter.all" }),
+    ).toBeInTheDocument();
+    expect(useProviderStatsMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { appType: "all" },
+      expect.anything(),
+    );
+    expect(useModelStatsMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { appType: "all", providerName: undefined },
       expect.anything(),
     );
   });

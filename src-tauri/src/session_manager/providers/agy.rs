@@ -109,7 +109,7 @@ pub(crate) fn read_steps(root: &Path, path: &Path) -> Result<BTreeMap<u64, Step>
     Ok(steps)
 }
 
-fn summaries(root: &Path) -> Result<HashMap<String, SessionMeta>, AppError> {
+pub(crate) fn summaries(root: &Path) -> Result<HashMap<String, SessionMeta>, AppError> {
     let path = root.join("conversation_summaries.db");
     if !path.is_file() {
         return Ok(HashMap::new());
@@ -189,36 +189,32 @@ fn scan_root(root: &Path) -> Vec<SessionMeta> {
             session.source_path = source_path;
             continue;
         }
-        let steps = match read_steps(root, &path) {
-            Ok(steps) => steps,
-            Err(e) => {
-                log::warn!("Cannot read Antigravity session {id}: {e}");
-                continue;
-            }
-        };
-        let Some((_, prompt)) = steps
-            .values()
-            .filter_map(Step::message)
-            .find(|(role, _)| *role == "user")
-        else {
-            continue;
-        };
-        sessions.insert(
-            id.clone(),
-            SessionMeta {
-                provider_id: "agy".into(),
-                session_id: id.clone(),
-                title: Some(truncate_summary(prompt, TITLE_MAX_CHARS)),
-                summary: None,
-                project_dir: None,
-                created_at: steps.values().find_map(Step::timestamp),
-                last_active_at: steps.values().rev().find_map(Step::timestamp),
-                source_path,
-                resume_command: Some(format!("agy --conversation {id}")),
-            },
-        );
+        if let Some(session) = parse_transcript(root, &id, &path) {
+            sessions.insert(id, session);
+        }
     }
     sessions.into_values().collect()
+}
+
+pub(crate) fn parse_transcript(root: &Path, id: &str, path: &Path) -> Option<SessionMeta> {
+    let steps = read_steps(root, path)
+        .map_err(|e| log::warn!("Cannot read Antigravity session {id}: {e}"))
+        .ok()?;
+    let (_, prompt) = steps
+        .values()
+        .filter_map(Step::message)
+        .find(|(role, _)| *role == "user")?;
+    Some(SessionMeta {
+        provider_id: "agy".into(),
+        session_id: id.into(),
+        title: Some(truncate_summary(prompt, TITLE_MAX_CHARS)),
+        summary: None,
+        project_dir: None,
+        created_at: steps.values().find_map(Step::timestamp),
+        last_active_at: steps.values().rev().find_map(Step::timestamp),
+        source_path: Some(path.to_string_lossy().into_owned()),
+        resume_command: Some(format!("agy --conversation {id}")),
+    })
 }
 
 pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {

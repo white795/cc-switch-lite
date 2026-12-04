@@ -12,7 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManagerPage } from "@/components/sessions/SessionManagerPage";
 import { piApi } from "@/lib/api/pi";
 import { sessionsApi } from "@/lib/api/sessions";
-import type { SessionMessage, SessionMeta } from "@/types";
+import type { SessionMessage, SessionMeta, VisibleApps } from "@/types";
+import { DEFAULT_VISIBLE_APPS } from "@/config/appConfig";
 import { setSessionFixtures } from "../msw/state";
 
 const toastSuccessMock = vi.fn();
@@ -60,7 +61,7 @@ vi.mock("@/components/ConfirmDialog", () => ({
     ) : null,
 }));
 
-const renderPage = (appId = "codex") => {
+const renderPage = (appId = "codex", visibleApps?: VisibleApps) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -72,7 +73,7 @@ const renderPage = (appId = "codex") => {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <SessionManagerPage appId={appId} />
+        <SessionManagerPage appId={appId} visibleApps={visibleApps} />
       </QueryClientProvider>,
     ),
   };
@@ -220,6 +221,299 @@ describe("SessionManagerPage", () => {
     };
 
     setSessionFixtures(sessions, messages);
+  });
+
+  it("loads the list and body while Codex titles are pending, then updates names without reloading messages", async () => {
+    let resolveTitles!: (titles: Record<string, string>) => void;
+    const titlesSpy = vi.spyOn(sessionsApi, "getCodexTitles").mockReturnValue(
+      new Promise((resolve) => {
+        resolveTitles = resolve;
+      }),
+    );
+    const messagesSpy = vi.spyOn(sessionsApi, "getMessagePage");
+    const { client } = renderPage();
+    const messagesKey = [
+      "sessionMessages",
+      "codex",
+      "/mock/codex/session-1.jsonl",
+      20,
+      "pages",
+    ];
+
+    expect(
+      await screen.findByRole("heading", { name: "Alpha Session" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(client.getQueryData(messagesKey)).toMatchObject({
+        pages: [{ messages: [{ role: "user", content: "alpha", ts: 20 }] }],
+      }),
+    );
+    expect(titlesSpy).toHaveBeenCalledTimes(1);
+    expect(messagesSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveTitles({ "codex-session-1": "Native Codex title" });
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Native Codex title" }),
+    ).toBeInTheDocument();
+    expect(client.getQueryState(messagesKey)?.status).toBe("success");
+    expect(messagesSpy).toHaveBeenCalledTimes(1);
+    titlesSpy.mockRestore();
+    messagesSpy.mockRestore();
+  });
+
+  it("loads 50 recent sessions, appends on scroll, and reuses the loaded page and messages", async () => {
+    const sessions = Array.from(
+      { length: 120 },
+      (_, index): SessionMeta => ({
+        providerId: "codex",
+        sessionId: `lazy-${index}`,
+        title: `Lazy session ${index}`,
+        lastActiveAt: 120 - index,
+        sourcePath: `/mock/lazy/${index}.jsonl`,
+      }),
+    );
+    setSessionFixtures(sessions, {});
+    const listPage = sessionsApi.listPage;
+    const pageSpy = vi.spyOn(sessionsApi, "listPage");
+    const historySpy = vi.spyOn(sessionsApi, "list");
+    const messagesSpy = vi.spyOn(sessionsApi, "getMessagePage");
+    const view = renderPage();
+    await screen.findByRole("heading", { name: "Lazy session 0" });
+    expect(pageSpy).toHaveBeenCalledWith("codex", 50);
+    expect(historySpy).not.toHaveBeenCalled();
+    expect(screen.getByText("Lazy session 49")).toBeInTheDocument();
+    expect(screen.queryByText("Lazy session 50")).not.toBeInTheDocument();
+
+    const viewport = view.container.querySelector(
+      "[data-radix-scroll-area-viewport]",
+    )!;
+    Object.defineProperties(viewport, {
+      scrollHeight: { value: 2000, configurable: true },
+      clientHeight: { value: 500, configurable: true },
+    });
+    let finishLoading!: () => void;
+    const pendingPage = new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    });
+    pageSpy.mockImplementationOnce(async (...args) => {
+      await pendingPage;
+      return listPage(...args);
+    });
+    fireEvent.scroll(viewport, { target: { scrollTop: 1400 } });
+    const loading = await screen.findByRole("button", {
+      name: "sessionManager.loadingMore",
+    });
+    expect(loading).toBeDisabled();
+    expect(screen.getByText("Lazy session 49")).toBeInTheDocument();
+    fireEvent.click(loading);
+    fireEvent.scroll(viewport, { target: { scrollTop: 1450 } });
+    expect(pageSpy).toHaveBeenCalledTimes(2);
+    await act(async () => finishLoading());
+    await screen.findByText("Lazy session 99");
+    expect(
+      screen.queryByRole("button", { name: "sessionManager.loadingMore" }),
+    ).not.toBeInTheDocument();
+    expect(pageSpy).toHaveBeenLastCalledWith("codex", 100);
+    expect(screen.queryByText("Lazy session 100")).not.toBeInTheDocument();
+    await waitFor(() => expect(messagesSpy).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      <QueryClientProvider client={view.client}>{null}</QueryClientProvider>,
+    );
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <SessionManagerPage appId="codex" />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Lazy session 99");
+    expect(pageSpy).toHaveBeenCalledTimes(2);
+    expect(messagesSpy).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "sessionManager.loadMore" }),
+    );
+    await screen.findByText("Lazy session 119");
+    expect(pageSpy).toHaveBeenLastCalledWith("codex", 150);
+    expect(screen.getByText("sessionManager.allLoaded")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "sessionManager.loadMore" }),
+    ).not.toBeInTheDocument();
+    pageSpy.mockRestore();
+    historySpy.mockRestore();
+    messagesSpy.mockRestore();
+  });
+
+  it.each(["codex", "claude"])(
+    "reads %s messages in pages and computes performance only on demand",
+    async (providerId) => {
+      const sourcePath = `/mock/${providerId}/paged.jsonl`;
+      setSessionFixtures(
+        [
+          {
+            providerId,
+            sourcePath,
+            sessionId: "paged",
+            title: "Paged conversation",
+          },
+        ],
+        {
+          [`${providerId}:${sourcePath}`]: Array.from(
+            { length: 45 },
+            (_, index) => ({ role: "user", content: `Message ${index}` }),
+          ),
+        },
+      );
+      const getMessagePage = sessionsApi.getMessagePage;
+      const pagesSpy = vi.spyOn(sessionsApi, "getMessagePage");
+      const completeSpy = vi.spyOn(sessionsApi, "getMessages");
+      const performanceSpy = vi.spyOn(sessionsApi, "getPerformance");
+      renderPage(providerId);
+      await screen.findByRole("heading", { name: "Paged conversation" });
+      const more = await screen.findByRole("button", {
+        name: "sessionManager.loadMoreMessages",
+      });
+      await waitFor(() => expect(more).not.toBeDisabled());
+      expect(pagesSpy).toHaveBeenCalledTimes(1);
+      expect(pagesSpy).toHaveBeenLastCalledWith(providerId, sourcePath, null);
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(performanceSpy).not.toHaveBeenCalled();
+
+      const viewport = more.parentElement!;
+      Object.defineProperties(viewport, {
+        scrollHeight: { value: 2000, configurable: true },
+        clientHeight: { value: 500, configurable: true },
+      });
+      let finishLoading!: () => void;
+      const pendingPage = new Promise<void>((resolve) => {
+        finishLoading = resolve;
+      });
+      pagesSpy.mockImplementationOnce(async (...args) => {
+        await pendingPage;
+        return getMessagePage(...args);
+      });
+      fireEvent.scroll(viewport, { target: { scrollTop: 1400 } });
+      const loading = await screen.findByRole("button", {
+        name: "sessionManager.loadingMore",
+      });
+      expect(loading).toBeDisabled();
+      fireEvent.click(loading);
+      fireEvent.scroll(viewport, { target: { scrollTop: 1450 } });
+      expect(pagesSpy).toHaveBeenCalledTimes(2);
+      await act(async () => finishLoading());
+      await waitFor(() =>
+        expect(pagesSpy).toHaveBeenLastCalledWith(providerId, sourcePath, {
+          offset: 20,
+          fileSize: 45,
+        }),
+      );
+      await waitFor(() => expect(more).not.toBeDisabled());
+      expect(performanceSpy).not.toHaveBeenCalled();
+      fireEvent.click(more);
+      await waitFor(() =>
+        expect(pagesSpy).toHaveBeenLastCalledWith(providerId, sourcePath, {
+          offset: 40,
+          fileSize: 45,
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", {
+            name: "sessionManager.loadMoreMessages",
+          }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(performanceSpy).not.toHaveBeenCalled();
+      expect(
+        within(viewport).getByText("sessionManager.allLoaded"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "sessionManager.loadPerformance" }),
+      );
+      await waitFor(() => expect(performanceSpy).toHaveBeenCalledTimes(1));
+      expect(performanceSpy).toHaveBeenLastCalledWith(providerId, sourcePath);
+      pagesSpy.mockRestore();
+      completeSpy.mockRestore();
+      performanceSpy.mockRestore();
+    },
+  );
+
+  it("searches unloaded history and restores the recent page when search is cleared", async () => {
+    setSessionFixtures(
+      Array.from(
+        { length: 60 },
+        (_, index): SessionMeta => ({
+          providerId: "codex",
+          sessionId: `search-${index}`,
+          title: index === 59 ? "Hidden archive needle" : `Recent ${index}`,
+          lastActiveAt: 60 - index,
+        }),
+      ),
+      {},
+    );
+    const historySpy = vi.spyOn(sessionsApi, "list");
+    renderPage();
+    await screen.findByRole("heading", { name: "Recent 0" });
+    expect(screen.queryByText("Hidden archive needle")).not.toBeInTheDocument();
+    expect(historySpy).not.toHaveBeenCalled();
+    fireEvent.change(
+      screen.getByPlaceholderText("sessionManager.searchPlaceholder"),
+      { target: { value: "needle" } },
+    );
+    await screen.findByRole("heading", { name: "Hidden archive needle" });
+    expect(historySpy).toHaveBeenCalledTimes(1);
+    closeSearch();
+    await screen.findByRole("heading", { name: "Recent 0" });
+    expect(screen.queryByText("Hidden archive needle")).not.toBeInTheDocument();
+    historySpy.mockRestore();
+  });
+
+  it("hides AGY from the filter while retaining its history in All and can show it again", async () => {
+    setSessionFixtures(
+      [
+        { providerId: "agy", sessionId: "agy-visible", title: "AGY history" },
+        {
+          providerId: "codex",
+          sessionId: "codex-visible",
+          title: "Codex history",
+        },
+      ],
+      {},
+    );
+    const { client, rerender } = renderPage("agy", {
+      ...DEFAULT_VISIBLE_APPS,
+      agy: false,
+    });
+
+    expect((await screen.findAllByText("AGY history")).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      (await screen.findAllByText("Codex history")).length,
+    ).toBeGreaterThan(0);
+    await userEvent.click(
+      screen.getByRole("combobox", { name: /供应商筛选/i }),
+    );
+    expect(
+      await screen.findByRole("option", { name: /Codex$/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: /apps\.agy$/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <SessionManagerPage appId="agy" visibleApps={DEFAULT_VISIBLE_APPS} />
+      </QueryClientProvider>,
+    );
+    await switchProviderFilter(/apps\.agy/);
+    await waitFor(() =>
+      expect(screen.queryByText("Codex history")).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("AGY history").length).toBeGreaterThan(0);
   });
 
   it("surfaces a relative Pi sessionDir instead of presenting an empty scan as authoritative", async () => {
@@ -378,6 +672,7 @@ describe("SessionManagerPage", () => {
       target: { value: "Alpha" },
     });
 
+    await screen.findByRole("heading", { name: "Alpha Session" });
     await waitFor(() =>
       expect(screen.queryByText("Beta Session")).not.toBeInTheDocument(),
     );

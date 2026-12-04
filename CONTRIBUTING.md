@@ -1,18 +1,18 @@
-# Contributing to CC Switch
+# Contributing to CC Switch Lite
 
 > [中文版本](#贡献指南)
 
-Thank you for your interest in contributing to CC Switch! Please read our [Code of Conduct](./CODE_OF_CONDUCT.md) before participating.
+Thank you for your interest in contributing to CC Switch Lite! Please read our [Code of Conduct](./CODE_OF_CONDUCT.md) before participating.
 
 ## How to Contribute
 
 There are many ways to contribute:
 
-- **Report bugs** — Found something broken? [Open a bug report](https://github.com/farion1231/cc-switch/issues/new?template=bug_report.yml).
-- **Suggest features** — Have an idea? [Submit a feature request](https://github.com/farion1231/cc-switch/issues/new?template=feature_request.yml).
-- **Improve docs** — Spot a typo or missing info? [Report a doc issue](https://github.com/farion1231/cc-switch/issues/new?template=doc_issue.yml).
+- **Report bugs** — Found something broken? [Open a bug report](https://github.com/white795/cc-switch-lite/issues/new?template=bug_report.yml).
+- **Suggest features** — Have an idea? [Submit a feature request](https://github.com/white795/cc-switch-lite/issues/new?template=feature_request.yml).
+- **Improve docs** — Spot a typo or missing info? [Report a doc issue](https://github.com/white795/cc-switch-lite/issues/new?template=doc_issue.yml).
 - **Contribute code** — Fix bugs or implement features via pull requests.
-- **Translate** — Help us improve translations for English, Chinese, and Japanese.
+- **Translate** — Help us improve English, Simplified Chinese, Traditional Chinese, and Japanese translations.
 
 > **Security vulnerabilities**: Please do NOT use public issues. See our [Security Policy](./SECURITY.md) instead.
 
@@ -20,23 +20,17 @@ There are many ways to contribute:
 
 ### Prerequisites
 
-- Node.js 18+ and pnpm 8+
-- Rust 1.85+ and Cargo
+- Node.js 22 and the pnpm version pinned in `package.json`
+- Rust 1.95 and Cargo (see `rust-toolchain.toml`)
 - [Tauri 2.0 prerequisites](https://v2.tauri.app/start/prerequisites/)
 
-> **pnpm version**: the exact version is pinned via the `packageManager` field
-> in `package.json` (and used by CI, which sets pnpm up through Corepack).
-> With Corepack enabled locally (`corepack enable`), your pnpm shim switches
-> to the pinned version automatically, with a one-time download on first use;
-> without Corepack, any pnpm 8+ keeps working (`package-manager-strict-version`
-> defaults to off). To upgrade pnpm, edit the `packageManager` field — Dependabot
-> bumps no longer cover the version.
+> **pnpm version**: CI installs the version pinned in `package.json` using `pnpm/action-setup`. Use the same version locally and install dependencies with `--frozen-lockfile`.
 
 ### Quick Start
 
 ```bash
 # Install dependencies
-pnpm install
+pnpm install --frozen-lockfile
 
 # Start development server with hot reload
 pnpm dev
@@ -50,36 +44,37 @@ pnpm dev
 | `pnpm build` | Production build |
 | `pnpm typecheck` | TypeScript type checking |
 | `pnpm test:unit` | Run unit tests |
-| `pnpm lint` | ESLint check |
 | `pnpm format` | Format code (Prettier) |
 | `pnpm format:check` | Check code formatting |
 
-For Rust backend:
+For Rust backend, set `CC_SWITCH_TEST_HOME` to a temporary directory before running tests:
 
 ```bash
 cd src-tauri
 cargo fmt        # Format Rust code
-cargo clippy     # Run linter
-cargo test       # Run tests
+cargo clippy --locked -- -D warnings
+cargo test --locked --features test-hooks -- --test-threads=1
 ```
 
 ## Code Style
 
-- **Frontend**: Prettier for formatting, ESLint for linting, strict TypeScript (`pnpm typecheck`)
+- **Frontend**: Prettier for formatting and strict TypeScript (`pnpm typecheck`)
 - **Backend**: `cargo fmt` for formatting, `cargo clippy` for linting
-- **Tauri 2.0**: Command names must use camelCase
+- **Tauri 2.0**: Keep the Rust command names and TypeScript argument contracts consistent
 
 Run all checks before submitting:
 
 ```bash
 pnpm typecheck && pnpm format:check && pnpm test:unit
-cd src-tauri && cargo fmt --check && cargo clippy && cargo test
+cd src-tauri && cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked --features test-hooks -- --test-threads=1
 ```
 
 ## Pull Request Guidelines
 
+Target the `lite` branch in `white795/cc-switch-lite`. Release preparation and platform packaging are described in [README.md](README.md#release-workflow).
+
 1. **Open an issue first** for new features — PRs for features that are not a good fit may be closed.
-2. **Fork and branch** — Create a feature branch from `main` (e.g., `feat/my-feature` or `fix/issue-123`).
+2. **Fork and branch** — Create a feature branch from `lite` (e.g., `feat/my-feature` or `fix/issue-123`).
 3. **Keep PRs focused** — One feature or fix per PR. Avoid unrelated changes.
 4. **Follow the PR template** — Fill in the summary, related issue, and checklist.
 
@@ -118,37 +113,38 @@ By submitting a PR, you agree to the following:
 
 ## Internationalization (i18n)
 
-CC Switch supports three languages. When modifying user-facing text:
+CC Switch Lite supports four locale files. When modifying user-facing text:
 
-1. Update **all three** locale files:
-   - `src/locales/en/translation.json`
-   - `src/locales/zh/translation.json`
-   - `src/locales/ja/translation.json`
+1. Update **all four** locale files:
+   - `src/i18n/locales/en.json`
+   - `src/i18n/locales/zh.json`
+   - `src/i18n/locales/zh-TW.json`
+   - `src/i18n/locales/ja.json`
 2. Use the `t()` function from i18next for all UI text.
 3. Never hardcode user-facing strings.
 
 ## Questions?
 
-- [Open a question](https://github.com/farion1231/cc-switch/issues/new?template=question.yml)
-- [GitHub Discussions](https://github.com/farion1231/cc-switch/discussions)
+- [Open a question](https://github.com/white795/cc-switch-lite/issues/new?template=question.yml)
+- [Issue discussions](https://github.com/white795/cc-switch-lite/issues)
 
 ---
 
 # 贡献指南
 
-> [English Version](#contributing-to-cc-switch)
+> [English Version](#contributing-to-cc-switch-lite)
 
-感谢你对 CC Switch 的贡献兴趣！参与之前请阅读我们的[行为准则](./CODE_OF_CONDUCT.md)。
+感谢你对 CC Switch Lite 的贡献兴趣！参与之前请阅读我们的[行为准则](./CODE_OF_CONDUCT.md)。
 
 ## 如何贡献
 
 你可以通过多种方式参与贡献：
 
-- **报告 Bug** — 发现问题？[提交 Bug 报告](https://github.com/farion1231/cc-switch/issues/new?template=bug_report.yml)。
-- **建议功能** — 有想法？[提交功能请求](https://github.com/farion1231/cc-switch/issues/new?template=feature_request.yml)。
-- **改进文档** — 发现错误或缺失？[报告文档问题](https://github.com/farion1231/cc-switch/issues/new?template=doc_issue.yml)。
+- **报告 Bug** — 发现问题？[提交 Bug 报告](https://github.com/white795/cc-switch-lite/issues/new?template=bug_report.yml)。
+- **建议功能** — 有想法？[提交功能请求](https://github.com/white795/cc-switch-lite/issues/new?template=feature_request.yml)。
+- **改进文档** — 发现错误或缺失？[报告文档问题](https://github.com/white795/cc-switch-lite/issues/new?template=doc_issue.yml)。
 - **贡献代码** — 通过 Pull Request 修复 Bug 或实现新功能。
-- **翻译** — 帮助改进英文、中文和日文的翻译。
+- **翻译** — 帮助改进英文、简体中文、繁体中文和日文的翻译。
 
 > **安全漏洞**：请不要使用公开 Issue 报告。请参阅我们的[安全策略](./SECURITY.md)。
 
@@ -156,21 +152,17 @@ CC Switch supports three languages. When modifying user-facing text:
 
 ### 前提条件
 
-- Node.js 18+ 和 pnpm 8+
-- Rust 1.85+ 和 Cargo
+- Node.js 22 和 `package.json` 固定的 pnpm 版本
+- Rust 1.95 和 Cargo（见 `rust-toolchain.toml`）
 - [Tauri 2.0 开发环境](https://v2.tauri.app/start/prerequisites/)
 
-> **pnpm 版本**：确切版本由 `package.json` 的 `packageManager` 字段固定
-> （CI 通过 Corepack 按此字段安装）。本地启用 Corepack（`corepack enable`）
-> 后，pnpm shim 会自动切到该版本（首次使用需一次性下载）；未启用 Corepack
-> 时任意 pnpm 8+ 均可正常使用（`package-manager-strict-version` 默认关闭）。
-> 升级 pnpm 请直接修改 `packageManager` 字段，不再由 Dependabot 代劳。
+> **pnpm 版本**：CI 通过 `pnpm/action-setup` 安装 `package.json` 指定的版本。本地使用相同版本，并通过 `--frozen-lockfile` 安装依赖。
 
 ### 快速开始
 
 ```bash
 # 安装依赖
-pnpm install
+pnpm install --frozen-lockfile
 
 # 启动开发服务器（热重载）
 pnpm dev
@@ -184,36 +176,37 @@ pnpm dev
 | `pnpm build` | 构建生产版本 |
 | `pnpm typecheck` | TypeScript 类型检查 |
 | `pnpm test:unit` | 运行单元测试 |
-| `pnpm lint` | ESLint 检查 |
 | `pnpm format` | 格式化代码（Prettier） |
 | `pnpm format:check` | 检查代码格式 |
 
-Rust 后端命令：
+Rust 后端命令（运行测试前，将 `CC_SWITCH_TEST_HOME` 设置为临时目录）：
 
 ```bash
 cd src-tauri
 cargo fmt        # 格式化 Rust 代码
-cargo clippy     # 运行 Clippy 检查
-cargo test       # 运行测试
+cargo clippy --locked -- -D warnings
+cargo test --locked --features test-hooks -- --test-threads=1
 ```
 
 ## 代码规范
 
-- **前端**：使用 Prettier 格式化、ESLint 检查、严格 TypeScript（`pnpm typecheck`）
+- **前端**：使用 Prettier 格式化和严格 TypeScript（`pnpm typecheck`）
 - **后端**：使用 `cargo fmt` 格式化、`cargo clippy` 检查
-- **Tauri 2.0**：命令名必须使用 camelCase
+- **Tauri 2.0**：保持 Rust 命令名与 TypeScript 参数契约一致
 
 提交前运行所有检查：
 
 ```bash
 pnpm typecheck && pnpm format:check && pnpm test:unit
-cd src-tauri && cargo fmt --check && cargo clippy && cargo test
+cd src-tauri && cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked --features test-hooks -- --test-threads=1
 ```
 
 ## Pull Request 指南
 
+PR 目标为 `white795/cc-switch-lite` 的 `lite` 分支。版本管理和平台打包流程见 [README_ZH.md](README_ZH.md#发布流程)。
+
 1. **先开 Issue 讨论** — 新功能请先开 Issue，不适合项目方向的 PR 可能会被关闭。
-2. **Fork 并创建分支** — 从 `main` 创建功能分支（如 `feat/my-feature` 或 `fix/issue-123`）。
+2. **Fork 并创建分支** — 从 `lite` 创建功能分支（如 `feat/my-feature` 或 `fix/issue-123`）。
 3. **保持 PR 专注** — 每个 PR 只做一件事，避免无关改动。
 4. **遵循 PR 模板** — 填写概述、关联 Issue 和检查清单。
 
@@ -252,16 +245,17 @@ chore(deps): update dependencies
 
 ## 国际化（i18n）
 
-CC Switch 支持三种语言。修改用户可见文本时：
+CC Switch Lite 维护四份语言文件。修改用户可见文本时：
 
-1. **同时更新三个**语言文件：
-   - `src/locales/en/translation.json`
-   - `src/locales/zh/translation.json`
-   - `src/locales/ja/translation.json`
+1. **同时更新四个**语言文件：
+   - `src/i18n/locales/en.json`
+   - `src/i18n/locales/zh.json`
+   - `src/i18n/locales/zh-TW.json`
+   - `src/i18n/locales/ja.json`
 2. 所有 UI 文本使用 i18next 的 `t()` 函数。
 3. 不要硬编码用户可见的字符串。
 
 ## 有疑问？
 
-- [提问](https://github.com/farion1231/cc-switch/issues/new?template=question.yml)
-- [GitHub 讨论区](https://github.com/farion1231/cc-switch/discussions)
+- [提问](https://github.com/white795/cc-switch-lite/issues/new?template=question.yml)
+- [Issue 讨论](https://github.com/white795/cc-switch-lite/issues)

@@ -297,34 +297,49 @@ export function ProviderCard({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-xl border border-border p-4 transition-all duration-300",
-        "bg-card text-card-foreground group",
-        "hover:border-border-active",
+        "surface-card group relative overflow-hidden rounded-card px-4 py-3.5 text-card-foreground transition-all duration-200",
+        "hover:border-foreground/15 hover:bg-elevated/35",
         shouldUseGreen &&
-          "border-emerald-500/60 shadow-sm shadow-emerald-500/10",
-        shouldUseBlue && "border-blue-500/60 shadow-sm shadow-blue-500/10",
-        !hasStateHighlight && "hover:shadow-sm",
+          "border-emerald-500/45 shadow-[var(--specular-top),0_8px_24px_-12px_rgba(0,0,0,0.45)]",
+        shouldUseBlue &&
+          "border-primary/40 shadow-[var(--specular-top),0_8px_24px_-12px_rgba(0,0,0,0.45)]",
         dragHandleProps?.isDragging &&
-          "cursor-grabbing border-primary shadow-lg scale-105 z-10",
+          "z-10 scale-[1.01] cursor-grabbing border-primary shadow-xl",
       )}
     >
+      {/* Left 2px illuminated accent rail on active card */}
+      <span
+        className={cn(
+          "pointer-events-none absolute bottom-0 left-0 top-0 w-[2px] transition-all duration-300",
+          shouldUseGreen
+            ? "bg-emerald-500"
+            : hasStateHighlight
+              ? "bg-primary shadow-[0_0_10px_rgba(var(--accent-rgb),0.6)]"
+              : "bg-primary",
+          hasStateHighlight
+            ? "scale-y-100 opacity-100"
+            : "scale-y-50 opacity-0",
+        )}
+        aria-hidden="true"
+      />
+      {/* Subtle left-to-right ambient sheen on active card */}
       <div
         className={cn(
-          "absolute inset-0 bg-gradient-to-r to-transparent transition-opacity duration-500 pointer-events-none",
-          shouldUseGreen && "from-emerald-500/10",
-          shouldUseBlue && "from-blue-500/10",
-          !hasStateHighlight && "from-primary/10",
+          "pointer-events-none absolute inset-0 bg-gradient-to-r to-transparent transition-opacity duration-300",
+          shouldUseGreen
+            ? "from-emerald-500/[0.08] via-emerald-500/[0.02]"
+            : "from-primary/[0.08] via-primary/[0.02]",
           hasStateHighlight ? "opacity-100" : "opacity-0",
         )}
       />
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
+      <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {dragHandleProps && (
             <button
               type="button"
               className={cn(
-                "-ml-1.5 flex-shrink-0 cursor-grab active:cursor-grabbing p-1.5",
-                "text-muted-foreground/50 hover:text-muted-foreground transition-colors",
+                "-ml-1.5 flex-shrink-0 cursor-grab p-1 text-muted-foreground/35 transition-all hover:text-muted-foreground active:cursor-grabbing group-hover:text-muted-foreground/70",
                 dragHandleProps.isDragging && "cursor-grabbing",
               )}
               aria-label={t("provider.dragHandle")}
@@ -335,7 +350,12 @@ export function ProviderCard({
             </button>
           )}
 
-          <div className="h-8 w-8 flex-shrink-0 rounded-lg bg-muted flex items-center justify-center border border-border group-hover:scale-105 transition-transform duration-300">
+          <div
+            className={cn(
+              "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control border bg-inset transition-all duration-200 group-hover:scale-[1.03]",
+              hasStateHighlight ? "border-primary/35" : "border-border/80",
+            )}
+          >
             <ProviderIcon
               icon={resolveProviderIcon(
                 appId,
@@ -344,15 +364,15 @@ export function ProviderCard({
               )}
               name={provider.name}
               color={provider.iconColor}
-              size={20}
+              size={18}
             />
           </div>
 
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 min-h-7">
+          <div className="min-w-0 flex-1 space-y-1 pl-1">
+            <div className="flex min-h-[22px] flex-wrap items-center gap-2">
               <h3
                 className={cn(
-                  "text-base font-semibold leading-none",
+                  "text-[13px] font-semibold leading-snug tracking-[-0.01em] text-foreground",
                   codexOfficialIdentity && "min-w-0 flex-1 truncate",
                 )}
                 title={codexOfficialIdentity ? provider.name : undefined}
@@ -360,21 +380,28 @@ export function ProviderCard({
                 {provider.name}
               </h3>
 
+              {hasStateHighlight && (
+                <span
+                  className="led-dot !h-[5px] !w-[5px]"
+                  aria-hidden="true"
+                />
+              )}
+
               {isOmo && (
-                <span className="inline-flex items-center rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">
+                <span className="inline-flex items-center rounded-[5px] border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-primary">
                   OMO
                 </span>
               )}
 
               {isOmoSlim && (
-                <span className="inline-flex items-center rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+                <span className="inline-flex items-center rounded-[5px] border border-border bg-inset px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-muted-foreground">
                   Slim
                 </span>
               )}
 
               {isHermesReadOnly && (
                 <span
-                  className="inline-flex items-center rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700/60 dark:text-slate-200"
+                  className="inline-flex items-center rounded-[5px] border border-border bg-inset px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
                   title={t("provider.managedByHermesHint", {
                     defaultValue: "由 Hermes 管理，请在 Hermes Web UI 中编辑",
                   })}
@@ -387,36 +414,34 @@ export function ProviderCard({
             </div>
 
             {codexOfficialIdentity === "native_login" ? (
-              <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                {
-                  <span className="min-w-0 truncate" title={manualNote}>
-                    {manualNote ??
-                      t("codex.followCodexLoginDescription", {
-                        defaultValue: "账号会随 Codex CLI 当前登录变化",
-                      })}
-                  </span>
-                }
+              <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                <span className="min-w-0 truncate" title={manualNote}>
+                  {manualNote ??
+                    t("codex.followCodexLoginDescription", {
+                      defaultValue: "账号会随 Codex CLI 当前登录变化",
+                    })}
+                </span>
               </div>
             ) : displayUrl ? (
               <button
                 type="button"
                 onClick={handleOpenWebsite}
                 className={cn(
-                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm",
+                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm leading-tight",
                   isClickableUrl
-                    ? "text-blue-500 transition-colors hover:underline dark:text-blue-400 cursor-pointer"
-                    : "text-muted-foreground cursor-default",
+                    ? "cursor-pointer text-muted-foreground transition-colors hover:text-primary hover:underline"
+                    : "cursor-default text-muted-foreground/85",
                 )}
                 title={displayUrl}
                 disabled={!isClickableUrl}
               >
-                <span className="min-w-0 truncate">{displayUrl}</span>
+                <span className="min-w-0 truncate text-xs">{displayUrl}</span>
               </button>
             ) : null}
           </div>
         </div>
 
-        <div className="flex items-center ml-auto min-w-0 gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-3">
           <div className="ml-auto">
             <div className="flex items-center gap-1">
               {isOfficial ? (
@@ -431,7 +456,7 @@ export function ProviderCard({
                   />
                 ) : null
               ) : hasMultiplePlans ? (
-                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                <div className="flex items-center gap-2 rounded-control border border-border/70 bg-inset/80 px-2.5 py-1 text-xs text-muted-foreground">
                   <span className="font-medium">
                     {t("usage.multiplePlans", {
                       count: usage?.data?.length || 0,
@@ -456,7 +481,7 @@ export function ProviderCard({
                     e.stopPropagation();
                     setIsExpanded(!isExpanded);
                   }}
-                  className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400 flex-shrink-0"
+                  className="flex-shrink-0 rounded-[6px] p-1 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground"
                   title={
                     isExpanded
                       ? t("usage.collapse", { defaultValue: "收起" })
@@ -473,7 +498,7 @@ export function ProviderCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-shrink-0 opacity-0 pointer-events-none group-hover:opacity-100 group-focus-within:opacity-100 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-opacity duration-200">
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             <ProviderActions
               appId={appId}
               isCurrent={isCurrent}
@@ -522,7 +547,7 @@ export function ProviderCard({
       </div>
 
       {isExpanded && hasMultiplePlans && (
-        <div className="mt-4 pt-4 border-t border-border-default">
+        <div className="mt-3.5 border-t border-border/70 pt-3.5">
           <UsageFooter
             provider={provider}
             providerId={provider.id}

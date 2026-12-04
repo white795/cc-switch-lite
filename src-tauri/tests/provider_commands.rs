@@ -19,6 +19,67 @@ fn settings_path(home: &Path) -> PathBuf {
     home.join(".cc-switch").join("settings.json")
 }
 
+#[test]
+fn agy_basic_configuration_preserves_native_login_and_gemini_files() {
+    let _guard = test_mutex().lock().unwrap();
+    reset_test_fs();
+    let home = ensure_test_home();
+    let originals = [
+        (
+            ".gemini/antigravity-cli/settings.json",
+            r#"{"model":"native-model","theme":"dark"}"#,
+        ),
+        (
+            ".gemini/oauth_creds.json",
+            r#"{"refresh_token":"fixture-only"}"#,
+        ),
+        (".gemini/GEMINI.md", "Gemini CLI instructions"),
+    ];
+    for (relative, content) in originals {
+        let path = home.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let state = create_test_state().unwrap();
+    assert!(!import_default_config_test_hook(&state, AppType::Agy).unwrap());
+    assert!(ProviderService::add(
+        &state,
+        AppType::Agy,
+        Provider::with_id("agy-test".into(), "Test".into(), json!({}), None),
+        true,
+    )
+    .is_err());
+    assert!(switch_provider_test_hook(&state, AppType::Agy, "agy-test").is_err());
+    ProviderService::sync_current_provider_for_app(&state, AppType::Agy).unwrap();
+    assert!(state.db.get_all_providers("agy").unwrap().is_empty());
+
+    cc_switch_lib::PromptService::upsert_prompt(
+        &state,
+        AppType::Agy,
+        "instructions",
+        cc_switch_lib::Prompt {
+            id: "instructions".into(),
+            name: "AGY instructions".into(),
+            content: "My AGY instructions".into(),
+            description: None,
+            enabled: true,
+            created_at: None,
+            updated_at: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(home.join(".gemini/config/AGENTS.md")).unwrap(),
+        "My AGY instructions"
+    );
+    for (relative, content) in originals {
+        assert_eq!(
+            std::fs::read_to_string(home.join(relative)).unwrap(),
+            content
+        );
+    }
+}
+
 fn grokbuild_config(name: &str, endpoint: &str, api_key: &str) -> String {
     format!(
         r#"[models]
@@ -372,6 +433,7 @@ command = "say"
                 "command": "echo"
             }),
             apps: McpApps {
+                agy: false,
                 claude: false,
                 codex: true, // 启用 Codex
                 gemini: false,

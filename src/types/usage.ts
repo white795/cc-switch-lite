@@ -134,12 +134,13 @@ export interface DailyStats {
 
 export interface ProviderStats {
   providerId: string;
+  appType: string;
   providerName: string;
   requestCount: number;
   totalTokens: number;
   totalCost: string;
   successRate: number;
-  avgLatencyMs: number;
+  performance?: PerformanceSummary;
 }
 
 export interface ModelStats {

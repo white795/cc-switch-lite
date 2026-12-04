@@ -317,7 +317,7 @@ fn layout_for_current_root(root: &Path) -> Result<SessionLayout, String> {
     Ok(layout)
 }
 
-fn parse_session(path: &Path) -> Result<SessionMeta, String> {
+pub(crate) fn parse_session(path: &Path) -> Result<SessionMeta, String> {
     let source = path
         .canonicalize()
         .map_err(|error| format!("Failed to resolve Pi session {}: {error}", path.display()))?;

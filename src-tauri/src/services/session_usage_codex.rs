@@ -144,7 +144,6 @@ fn windows_file_identity(file: &fs::File) -> Option<(u64, [u8; 16])> {
 #[derive(Debug)]
 struct ParentTokenTimeline {
     events: Vec<TimestampedTokenSignature>,
-    max_timestamp: Option<DateTime<Utc>>,
     has_token_without_timestamp: bool,
 }
 
@@ -160,15 +159,8 @@ impl ParentTokenTimeline {
                 parent_path.display()
             ));
         }
-        if self
-            .max_timestamp
-            .is_none_or(|timestamp| timestamp < cutoff)
-        {
-            return Err(format!(
-                "父 rollout {} 尚未写到 child fork 时刻",
-                parent_path.display()
-            ));
-        }
+        // A fork does not append to its parent. An idle parent's last record
+        // normally predates the cutoff; it still contains valid replay history.
         Ok(self
             .events
             .iter()
@@ -1276,7 +1268,6 @@ fn parent_signatures_before(
     }
 
     let mut events = Vec::new();
-    let mut max_timestamp: Option<DateTime<Utc>> = None;
     let mut has_token_without_timestamp = false;
 
     // 必须扫描完整父文件，不能在首个未来时间戳处 break：rollout 写入顺序
@@ -1288,10 +1279,6 @@ fn parent_signatures_before(
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
             continue;
         };
-        let timestamp = parse_timestamp(value.get("timestamp"));
-        if let Some(timestamp) = timestamp {
-            max_timestamp = Some(max_timestamp.map_or(timestamp, |current| current.max(timestamp)));
-        }
         if value.get("type").and_then(serde_json::Value::as_str) != Some("event_msg")
             || value
                 .get("payload")
@@ -1311,7 +1298,7 @@ fn parent_signatures_before(
         let Some(signature) = parse_token_signature(info) else {
             continue;
         };
-        let Some(timestamp) = timestamp else {
+        let Some(timestamp) = parse_timestamp(value.get("timestamp")) else {
             has_token_without_timestamp = true;
             continue;
         };
@@ -1323,7 +1310,6 @@ fn parent_signatures_before(
 
     let timeline = Arc::new(ParentTokenTimeline {
         events,
-        max_timestamp,
         has_token_without_timestamp,
     });
     let result = timeline.signatures_before(parent_path, cutoff);
@@ -3428,6 +3414,68 @@ mod tests {
 
     #[test]
     #[serial_test::serial]
+    fn test_idle_parent_does_not_block_live_fork_usage() -> Result<(), AppError> {
+        clear_codex_replay_caches();
+        let db = Database::memory()?;
+        let temp = tempdir().unwrap();
+        let parent = rollout_path(temp.path(), PARENT_ID);
+        let inherited = token_count_with_last_at(
+            1_000,
+            900,
+            100,
+            1_000,
+            900,
+            100,
+            "codex",
+            "2026-07-10T03:00:01Z",
+        );
+        write_jsonl(&parent, &[session_meta(PARENT_ID), inherited.clone()]);
+
+        for (child_id, copies_history) in [(CHILD_A_ID, false), (CHILD_B_ID, true)] {
+            let child = rollout_path(temp.path(), child_id);
+            let mut records = vec![
+                session_meta_at(child_id, Some(PARENT_ID), None, "2026-07-10T03:00:05Z"),
+                turn_context_for_model_at("gpt-6-astra", "2026-07-10T03:00:05Z"),
+            ];
+            write_jsonl(&child, &records);
+            // Match a newly discovered fork whose first scan stored an empty cursor.
+            assert_eq!(sync_test_file(&db, &child, &[&parent, &child])?.imported, 0);
+
+            if copies_history {
+                records.push(inherited.clone());
+            }
+            records.push(token_count_with_last_at(
+                1_300,
+                1_050,
+                150,
+                300,
+                150,
+                50,
+                "codex",
+                "2026-07-10T03:00:06Z",
+            ));
+            write_jsonl(&child, &records);
+            let result = sync_test_file(&db, &child, &[&parent, &child])?;
+            assert_eq!(
+                (result.imported, result.skipped, result.deferred),
+                (1, u32::from(copies_history), false)
+            );
+            assert_unchanged_codex_file_is_skipped(&db, &child)?;
+
+            let conn = lock_conn!(db.conn);
+            let usage: (String, i64, i64, i64, i64) = conn.query_row(
+                "SELECT model, COUNT(*), SUM(input_tokens), SUM(cache_read_tokens), SUM(output_tokens)
+                 FROM proxy_request_logs WHERE session_id = ?1 GROUP BY model",
+                [child_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )?;
+            assert_eq!(usage, ("gpt-6-astra".into(), 1, 300, 150, 50));
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[serial_test::serial]
     fn test_filtered_parent_events_use_subsequence_prefix_alignment() -> Result<(), AppError> {
         clear_codex_replay_caches();
         let db = Database::memory()?;
@@ -3624,7 +3672,6 @@ mod tests {
                 session_meta(PARENT_ID),
                 token_count_at(100, 50, 10, "2026-07-10T03:00:01Z"),
                 token_count_at(200, 100, 20, "2026-07-10T03:00:02Z"),
-                turn_context_at("2026-07-10T03:00:10Z"),
             ],
         );
         write_jsonl(
@@ -3740,7 +3787,6 @@ mod tests {
             &[
                 session_meta(PARENT_ID),
                 token_count_at(100, 50, 10, "2026-07-10T03:00:01Z"),
-                turn_context_at("2026-07-10T03:00:10Z"),
             ],
         );
         let recovered = sync_test_file(&db, &child, &[&parent, &child])?;

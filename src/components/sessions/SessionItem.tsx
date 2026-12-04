@@ -1,4 +1,5 @@
-import { ChevronRight, Clock } from "lucide-react";
+import { Folder } from "lucide-react";
+import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -7,12 +8,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { ProviderIcon } from "@/components/ProviderIcon";
+import { SPRING_RAIL } from "@/lib/motion";
 import type { SessionMeta } from "@/types";
 import {
   formatRelativeTime,
   formatSessionTitle,
-  getProviderIconName,
+  getBaseName,
+  getProviderDotClass,
   getProviderLabel,
   getSessionKey,
   highlightText,
@@ -43,16 +45,27 @@ export function SessionItem({
   const title = formatSessionTitle(session);
   const lastActive = session.lastActiveAt || session.createdAt || undefined;
   const sessionKey = getSessionKey(session);
+  const dirLabel = getBaseName(session.projectDir);
+  const dotClass = getProviderDotClass(session.providerId);
 
   return (
     <div
       className={cn(
-        "flex items-start gap-2 rounded-lg px-3 py-2.5 transition-all group",
+        "group relative flex items-start gap-2 overflow-hidden rounded-[9px] border px-3 py-3 transition-colors duration-150",
         isSelected
-          ? "bg-primary/10 border border-primary/30"
-          : "hover:bg-muted/60 border border-transparent",
+          ? "border-border/85 bg-elevated/95 surface-specular"
+          : "border-transparent hover:bg-foreground/[0.035]",
       )}
     >
+      {isSelected && (
+        <motion.span
+          layoutId="session-active-rail"
+          transition={SPRING_RAIL}
+          className="absolute bottom-0 left-0 top-0 w-[3px] bg-primary shadow-[0_0_10px_rgba(var(--accent-rgb),0.6)]"
+          aria-hidden="true"
+        />
+      )}
+
       {selectionMode && (
         <div className="shrink-0 pt-0.5">
           <Checkbox
@@ -65,44 +78,64 @@ export function SessionItem({
           />
         </div>
       )}
+
       <button
         type="button"
         onClick={() => onSelect(sessionKey)}
-        className="min-w-0 flex-1 text-left"
+        className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
       >
-        <div className="flex items-center gap-2 mb-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="shrink-0">
-                <ProviderIcon
-                  icon={getProviderIconName(session.providerId)}
-                  name={session.providerId}
-                  size={18}
-                />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {getProviderLabel(session.providerId, t)}
-            </TooltipContent>
-          </Tooltip>
-          <span className="text-sm font-medium line-clamp-2 flex-1">
-            {searchQuery ? highlightText(title, searchQuery) : title}
-          </span>
-          <ChevronRight
-            className={cn(
-              "size-4 text-muted-foreground/50 shrink-0 transition-transform",
-              isSelected && "text-primary rotate-90",
-            )}
-          />
-        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              className={cn(
+                "mt-[6px] h-[7px] w-[7px] shrink-0 rounded-full transition-transform duration-150",
+                dotClass,
+                isSelected
+                  ? "scale-110 ring-2 ring-primary/25"
+                  : "opacity-80 group-hover:opacity-100",
+              )}
+              aria-hidden="true"
+            />
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            {getProviderLabel(session.providerId, t)}
+          </TooltipContent>
+        </Tooltip>
 
-        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <Clock className="size-3" />
-          <span>
-            {lastActive
-              ? formatRelativeTime(lastActive, t)
-              : t("common.unknown")}
-          </span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div
+            className={cn(
+              "line-clamp-2 text-[13px] font-medium leading-[1.4]",
+              isSelected
+                ? "text-foreground"
+                : "text-foreground/85 group-hover:text-foreground",
+            )}
+          >
+            {searchQuery ? highlightText(title, searchQuery) : title}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span
+              className="inline-flex min-w-0 items-center gap-1.5 truncate"
+              title={session.projectDir ?? undefined}
+            >
+              {dirLabel ? (
+                <>
+                  <Folder className="size-3 shrink-0 opacity-60" />
+                  <span className="truncate">{dirLabel}</span>
+                </>
+              ) : (
+                <span className="truncate opacity-70">
+                  {getProviderLabel(session.providerId, t)}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 tabular-nums opacity-75">
+              {lastActive
+                ? formatRelativeTime(lastActive, t)
+                : t("common.unknown")}
+            </span>
+          </div>
         </div>
       </button>
     </div>

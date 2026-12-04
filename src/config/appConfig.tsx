@@ -16,13 +16,15 @@ export interface AppConfig {
   badgeClass: string;
 }
 
-export type HomeAppId = Exclude<AppId, "gemini"> | "agy";
+export type HomeAppId = Exclude<AppId, "gemini">;
+export type ConfigAppId = Exclude<AppId, "gemini">;
 
 export const APP_IDS: AppId[] = [
   "claude",
   "claude-desktop",
   "codex",
   "gemini",
+  "agy",
   "grokbuild",
   "opencode",
   "openclaw",
@@ -31,7 +33,10 @@ export const APP_IDS: AppId[] = [
   "mcode",
 ];
 
-export const HOME_APP_IDS = APP_IDS.map((id) => (id === "gemini" ? "agy" : id));
+export const CONFIG_APP_IDS: ConfigAppId[] = APP_IDS.filter(
+  (id): id is ConfigAppId => id !== "gemini",
+);
+export const HOME_APP_IDS = CONFIG_APP_IDS;
 
 export const DEFAULT_VISIBLE_APPS: VisibleApps = {
   claude: true,
@@ -52,6 +57,7 @@ export const SKILLS_APP_IDS: AppId[] = [
   "claude",
   "codex",
   "gemini",
+  "agy",
   "grokbuild",
   "opencode",
   "hermes",
@@ -84,6 +90,7 @@ export const MCP_APP_IDS: McpAppId[] = [
   "claude",
   "codex",
   "gemini",
+  "agy",
   "grokbuild",
   "opencode",
   "hermes",
@@ -126,6 +133,13 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
       "bg-blue-500/10 ring-1 ring-blue-500/20 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400",
     badgeClass:
       "bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 border-0 gap-1.5",
+  },
+  agy: {
+    label: "Antigravity",
+    icon: <ProviderIcon icon="antigravity" name="Antigravity" size={14} />,
+    activeClass:
+      "bg-sky-500/10 ring-1 ring-sky-500/20 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300",
+    badgeClass: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-0 gap-1.5",
   },
   grokbuild: {
     label: "Grok Build",

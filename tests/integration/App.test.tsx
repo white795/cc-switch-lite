@@ -10,6 +10,7 @@ import {
   setLiveProviderIds,
   setProviders,
   setSessionFixtures,
+  setSettings,
 } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { server } from "../msw/server";
@@ -202,6 +203,7 @@ const renderApp = (AppComponent: ComponentType) => {
 describe("App integration with MSW", () => {
   beforeEach(() => {
     resetProviderState();
+    setSettings({ firstRunNoticeConfirmed: true });
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
     skillsPanelMocks.checkUpdates.mockReset();
@@ -267,7 +269,7 @@ describe("App integration with MSW", () => {
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
 
-  it("opens AGY sessions from home and restores the provider list when switching back", async () => {
+  it("switches to the unified Sessions module showing AGY and Codex sessions and back to Config", async () => {
     const { default: App } = await import("@/App");
     setSessionFixtures(
       [
@@ -285,19 +287,21 @@ describe("App integration with MSW", () => {
       {},
     );
     renderApp(App);
-    fireEvent.click(await screen.findByText("switch-agy"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /nav\.sessions|会话/ }),
+    );
     expect(
       (await screen.findAllByText("AGY test conversation")).length,
     ).toBeGreaterThan(0);
     expect(
-      screen.queryByText("Codex test conversation"),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByText("Codex test conversation")).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByTestId("provider-list")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("switch-codex"));
+    fireEvent.click(screen.getByRole("button", { name: /nav\.config|配置/ }));
     expect(await screen.findByTestId("provider-list")).toBeInTheDocument();
   });
 
-  it("uses the Antigravity brand button in the home switcher's Gemini slot", async () => {
+  it("lists Antigravity as a configuration app", async () => {
     const { AppSwitcher } = await vi.importActual<
       typeof import("@/components/AppSwitcher")
     >("@/components/AppSwitcher");
@@ -310,17 +314,50 @@ describe("App integration with MSW", () => {
         visibleApps={DEFAULT_VISIBLE_APPS}
       />,
     );
-    const button = screen.getByRole("button", { name: "Antigravity CLI" });
-    expect(button.querySelector("img")).toHaveAttribute(
-      "src",
-      expect.stringContaining("antigravity.png"),
-    );
     expect(
-      screen.queryByRole("button", { name: "Gemini" }),
+      screen.getByRole("tab", { name: "Antigravity CLI" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "Gemini" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(button);
-    expect(onSwitch).toHaveBeenCalledWith("agy");
+
+    const claudeTab = screen.getByRole("tab", { name: "Claude Code" });
+    fireEvent.click(claudeTab);
+    expect(onSwitch).toHaveBeenCalledWith("claude");
+    expect(localStorage.getItem("cc-switch-last-app")).toBe("claude");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Antigravity CLI" }));
+    expect(onSwitch).toHaveBeenLastCalledWith("agy");
     expect(localStorage.getItem("cc-switch-last-app")).toBe("agy");
+  });
+
+  it("switches to AGY configuration without redirecting to Sessions or loading provider cards", async () => {
+    const { default: App } = await import("@/App");
+    localStorage.setItem("cc-switch-last-app", "codex");
+    const getProviders = vi.spyOn(providersApi, "getAll");
+    renderApp(App);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list").textContent).toContain(
+        "codex-1",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "switch-agy" }));
+
+    expect(await screen.findByText("Gemini Official")).toBeInTheDocument();
+    expect(localStorage.getItem("cc-switch-last-view")).toBe("providers");
+    expect(screen.getByTestId("app-switcher")).toHaveTextContent("agy");
+    expect(screen.queryByTestId("provider-list")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "provider.addNewProvider" }),
+    ).not.toBeInTheDocument();
+    expect(getProviders).not.toHaveBeenCalledWith("agy");
+
+    fireEvent.click(screen.getByRole("button", { name: /nav\.skills|Skills/ }));
+    expect(
+      await screen.findByTestId("unified-skills-panel"),
+    ).toBeInTheDocument();
+    getProviders.mockRestore();
   });
 
   it("resets provider view scroll when switching apps", async () => {

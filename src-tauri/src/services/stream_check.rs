@@ -296,6 +296,7 @@ impl StreamCheckService {
                     "Codex Provider 缺少 base_url 配置".to_string(),
                 ))
             }
+            AppType::Agy => Err(crate::agy_config::provider_unsupported()),
             AppType::Mcode => Err(AppError::InvalidInput(
                 "Mcode does not expose a reachability-check target".to_string(),
             )),

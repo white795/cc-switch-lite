@@ -19,6 +19,7 @@ interface ModelStatsTableProps {
   providerName?: string;
   model?: string;
   refreshIntervalMs: number;
+  embedded?: boolean;
 }
 
 export function ModelStatsTable({
@@ -27,6 +28,7 @@ export function ModelStatsTable({
   providerName,
   model,
   refreshIntervalMs,
+  embedded = false,
 }: ModelStatsTableProps) {
   const { t } = useTranslation();
   const { data: stats, isLoading } = useModelStats(
@@ -39,14 +41,36 @@ export function ModelStatsTable({
   );
 
   if (isLoading) {
-    return <div className="h-[400px] animate-pulse rounded bg-gray-100" />;
+    return (
+      <div
+        className={
+          embedded
+            ? "space-y-2.5 p-4"
+            : "surface-card space-y-2.5 rounded-card p-4"
+        }
+      >
+        <div className="h-7 animate-pulse rounded-control bg-inset/90" />
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="h-9 animate-pulse rounded-control bg-inset/55"
+          />
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="rounded-lg border border-border/50 bg-card/40 backdrop-blur-sm overflow-hidden">
+    <div
+      className={
+        embedded
+          ? "overflow-x-auto"
+          : "surface-card overflow-hidden rounded-card"
+      }
+    >
       <Table>
-        <TableHeader>
-          <TableRow>
+        <TableHeader className="bg-chrome/45">
+          <TableRow className="hover:bg-transparent">
             <TableHead>{t("usage.model", "模型")}</TableHead>
             <TableHead>{t("usage.performance")}</TableHead>
             <TableHead className="text-right">
@@ -68,7 +92,7 @@ export function ModelStatsTable({
             <TableRow>
               <TableCell
                 colSpan={6}
-                className="text-center text-muted-foreground"
+                className="py-10 text-center text-xs text-muted-foreground"
               >
                 {t("usage.noData", "暂无数据")}
               </TableCell>
@@ -76,7 +100,7 @@ export function ModelStatsTable({
           ) : (
             stats?.map((stat) => (
               <TableRow key={`${stat.model}:${stat.serviceTier ?? ""}`}>
-                <TableCell className="font-mono text-sm">
+                <TableCell className="text-xs font-medium text-foreground">
                   <div className="flex items-center gap-2">
                     <span>{stat.model}</span>
                     {stat.serviceTier && (
@@ -88,26 +112,37 @@ export function ModelStatsTable({
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="text-xs">
-                  {stat.performance?.length
-                    ? stat.performance.map((value) => (
-                        <div key={value.app}>
-                          {t(`usage.appFilter.${value.app}`)} ·{" "}
-                          <SummaryValues value={value} />
+                <TableCell className="text-xs text-muted-foreground">
+                  {stat.performance?.length ? (
+                    <div className="space-y-1">
+                      {stat.performance.map((value) => (
+                        <div
+                          key={value.app}
+                          className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                        >
+                          <span className="rounded border border-border/70 bg-inset px-1.5 py-0.5 text-[11px] text-foreground/85">
+                            {t(`usage.appFilter.${value.app}`)}
+                          </span>
+                          <span className="tabular-nums">
+                            <SummaryValues value={value} />
+                          </span>
                         </div>
-                      ))
-                    : "—"}
+                      ))}
+                    </div>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs tabular-nums">
                   {stat.requestCount.toLocaleString()}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs tabular-nums">
                   {stat.totalTokens.toLocaleString()}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs font-medium text-foreground tabular-nums">
                   {fmtUsd(stat.totalCost, 4)}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
                   {fmtUsd(stat.avgCostPerRequest, 6)}
                 </TableCell>
               </TableRow>

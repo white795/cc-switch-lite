@@ -380,6 +380,7 @@ type = "stdio"
     fireEvent.change(configTextarea, {
       target: { value: '{"type":"stdio","command":"updated"}' },
     });
+    fireEvent.click(screen.getByLabelText("apps.agy"));
 
     fireEvent.click(screen.getByText("common.save"));
 
@@ -392,6 +393,7 @@ type = "stdio"
       claude: true,
       codex: false,
       gemini: false,
+      agy: true,
       grokbuild: false,
       mcode: false,
     });
@@ -442,6 +444,7 @@ type = "stdio"
       claude: false,
       codex: false,
       gemini: false,
+      agy: false,
       grokbuild: false,
       opencode: false,
       openclaw: false,

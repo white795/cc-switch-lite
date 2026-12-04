@@ -1,9 +1,38 @@
 # Changelog
 
-All notable changes to CC Switch will be documented in this file.
+Changes to CC Switch Lite are recorded here. Entries for 3.20.4 and earlier are inherited upstream history and may describe features removed from Lite.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [3.22.0] - 2026-12-04
+
+### Added
+
+- Dedicated Configuration, Usage and Sessions modules with a unified dark interface and Windows typography.
+- Basic Antigravity configuration support: MCP, Skills, prompts and a Gemini Official subscription card.
+- Provider performance summaries using native session timing: median first-token time, throughput and valid sample counts, with unavailable data shown as a dash.
+- Loading indicators and a manual load-more button for paginated session content.
+
+### Changed
+
+- Load recent sessions first and paginate Codex/Claude transcripts; reuse metadata and avoid blocking initial display on native title lookups.
+- Keep native timing calculations on demand and preserve the existing configuration switching and login-state protection behavior.
+- Document the Lite feature set, local builds and Windows x64 Portable / macOS Apple Silicon DMG release process.
+- Remove unused UI prototypes and the upstream-only WSL2 Nightly and R2 mirror workflows.
+
+### Fixed
+
+- Show completed Codex turn timing only on the final billed request instead of copying it to intermediate requests.
+- Import forked Codex usage when the parent session is idle, while retaining inherited-history deduplication and fork timestamp boundaries.
+- Correct the macOS `lipo` architecture-check argument order in the packaging workflow.
+- Support both i18next fallback argument forms in UsageDashboard regression tests.
+
+### Distribution
+
+- Release tags must match all four version declarations and point to a commit merged into `lite`.
+- Tag builds produce a draft Release containing the Windows x64 Portable ZIP and macOS ARM64 DMG for manual verification and publication.
+- Existing configuration/database paths remain in use. The performance and fork fixes do not require a schema migration; AGY enablement fields are migrated automatically when upgrading from a build without AGY configuration support.
 
 ## [3.20.4] - 2026-09-22
 

@@ -247,17 +247,20 @@ export function useUsageTrends(
 export function useProviderStats(
   range: UsageRangeSelection,
   filters?: UsageScopeFilters,
-  options?: UsageQueryOptions,
+  options?: UsageQueryOptions & { includePerformance?: boolean },
 ) {
   const effective = normalizeScopeFilters(filters);
   return useQuery({
-    queryKey: usageKeys.providerStats(
-      range.preset,
-      range.customStartDate,
-      range.customEndDate,
-      effective,
-      range.liveEndTime,
-    ),
+    queryKey: [
+      ...usageKeys.providerStats(
+        range.preset,
+        range.customStartDate,
+        range.customEndDate,
+        effective,
+        range.liveEndTime,
+      ),
+      options?.includePerformance ?? false,
+    ],
     queryFn: () => {
       const { startDate, endDate } = resolveUsageRange(range);
       return usageApi.getProviderStats(
@@ -266,6 +269,7 @@ export function useProviderStats(
         effective.appType,
         effective.providerName,
         effective.model,
+        options?.includePerformance,
       );
     },
     refetchInterval: options?.refetchInterval ?? DEFAULT_REFETCH_INTERVAL_MS,

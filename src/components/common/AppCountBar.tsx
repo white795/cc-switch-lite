@@ -30,10 +30,10 @@ export const AppCountBar: React.FC<AppCountBarProps> = ({
   const hasPendingBulkToggle = pendingApp !== undefined && pendingApp !== null;
 
   return (
-    <div className="mb-4 flex flex-shrink-0 items-center gap-4 rounded-xl border border-white/10 px-6 py-4 glass">
+    <div className="surface-card mb-3.5 flex flex-shrink-0 items-center gap-3 rounded-card px-4 py-2.5">
       <Badge
         variant="outline"
-        className="h-7 shrink-0 whitespace-nowrap bg-background/50 px-3"
+        className="h-6 shrink-0 whitespace-nowrap border-border/80 bg-inset px-2.5 text-[11px] font-medium text-foreground/90 tabular-nums"
       >
         {totalLabel}
       </Badge>

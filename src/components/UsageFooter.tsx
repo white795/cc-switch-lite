@@ -126,7 +126,7 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
           <button
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50 flex-shrink-0"
+            className="flex-shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("usage.refreshUsage")}
           >
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
@@ -141,13 +141,13 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
   // 无数据时不显示
   if (usageDataList.length === 0) return null;
 
-  // ── Token Plan：订阅风格内联渲染（百分比徽章 + 倒计时） ──
+  // ── Token Plan：订阅风格内联渲染（暗调胶囊 + 百分比徽章 + 倒计时） ──
   if (isTokenPlan && inline) {
     return (
-      <div className="flex flex-col items-end gap-1 text-xs whitespace-nowrap flex-shrink-0">
+      <div className="flex flex-shrink-0 flex-col items-end gap-1 rounded-control border border-border/70 bg-inset/80 px-2.5 py-1.5 text-xs whitespace-nowrap">
         {/* 第一行：查询时间 + 刷新 */}
-        <div className="flex items-center gap-2 justify-end">
-          <span className="text-[10px] text-muted-foreground/70 flex items-center gap-1">
+        <div className="flex items-center justify-end gap-1.5">
+          <span className="flex items-center gap-1 text-[11px] text-muted-foreground/75 tabular-nums">
             <Clock size={10} />
             {lastQueriedAt
               ? formatRelativeTime(lastQueriedAt, now, t)
@@ -159,22 +159,22 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="flex-shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
         {/* 第二行：tier 徽章（复用官方订阅的 TierBadge） */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 text-[11px] tabular-nums">
           {(() => {
             const tiers = usageDataList.map((d) => toQuotaTier(d));
             const planLabel = tiers[0]?.planLabel;
             return (
               <>
                 {planLabel && (
-                  <span className="font-semibold text-muted-foreground">
-                    💰 {planLabel}
+                  <span className="font-sans font-semibold text-muted-foreground">
+                    {planLabel}
                   </span>
                 )}
                 {tiers.map((tier, index) => (
@@ -188,17 +188,17 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
     );
   }
 
-  // ── 通用用量：内联模式（原有逻辑） ──
+  // ── 通用用量：内联模式 ──
   if (inline) {
     const firstUsage = usageDataList[0];
     const isExpired = firstUsage.isValid === false;
 
     return (
-      <div className="flex flex-col items-end gap-1 text-xs whitespace-nowrap flex-shrink-0">
+      <div className="flex flex-shrink-0 flex-col items-end gap-1 rounded-control border border-border/70 bg-inset/80 px-2.5 py-1.5 text-xs whitespace-nowrap">
         {/* 第一行：更新时间和刷新按钮 */}
-        <div className="flex items-center gap-2 justify-end">
+        <div className="flex items-center justify-end gap-1.5">
           {/* 上次查询时间 */}
-          <span className="text-[10px] text-muted-foreground/70 flex items-center gap-1">
+          <span className="flex items-center gap-1 text-[11px] text-muted-foreground/75 tabular-nums">
             <Clock size={10} />
             {lastQueriedAt
               ? formatRelativeTime(lastQueriedAt, now, t)
@@ -212,22 +212,20 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="flex-shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
 
         {/* 第二行：用量和剩余 */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 text-[11px]">
           {/* 已用 */}
           {firstUsage.used !== undefined && (
-            <div className="flex items-center gap-0.5">
-              <span className="text-gray-500 dark:text-gray-400">
-                {t("usage.used")}
-              </span>
-              <span className="tabular-nums text-gray-600 dark:text-gray-400 font-medium">
+            <div className="flex items-center gap-1">
+              <span className="text-muted-foreground">{t("usage.used")}</span>
+              <span className="font-mono font-medium text-foreground/85 tabular-nums">
                 {firstUsage.used.toFixed(2)}
               </span>
             </div>
@@ -235,12 +233,12 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
 
           {/* 剩余 */}
           {firstUsage.remaining !== undefined && (
-            <div className="flex items-center gap-0.5">
-              <span className="text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-1">
+              <span className="text-muted-foreground">
                 {t("usage.remaining")}
               </span>
               <span
-                className={`font-semibold tabular-nums ${
+                className={`font-mono font-semibold tabular-nums ${
                   isExpired
                     ? "text-red-500 dark:text-red-400"
                     : firstUsage.remaining <
@@ -276,16 +274,16 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
   }
 
   return (
-    <div className="mt-3 rounded-xl border border-border-default bg-card px-4 py-3 shadow-sm">
+    <div className="mt-3 rounded-card border border-border/80 bg-inset/75 px-4 py-3">
       {/* 标题行：包含刷新按钮和自动查询时间 */}
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-xs font-medium text-muted-foreground">
           {t("usage.planUsage")}
         </span>
         <div className="flex items-center gap-2">
           {/* 自动查询时间提示 */}
           {lastQueriedAt && (
-            <span className="text-[10px] text-muted-foreground/70 flex items-center gap-1">
+            <span className="flex items-center gap-1 text-[11px] text-muted-foreground/75 tabular-nums">
               <Clock size={10} />
               {formatRelativeTime(lastQueriedAt, now, t)}
             </span>
@@ -293,7 +291,7 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
           <button
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50"
+            className="rounded p-1 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("usage.refreshUsage")}
           >
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
@@ -302,7 +300,7 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
       </div>
 
       {/* 套餐列表 */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2.5">
         {usageDataList.map((usageData, index) => (
           <UsagePlanItem key={index} data={usageData} />
         ))}
@@ -363,7 +361,7 @@ const UsagePlanItem: React.FC<{ data: UsageData }> = ({ data }) => {
           </span>
         )}
         {isExpired && (
-          <span className="text-red-500 dark:text-red-400 font-medium text-[10px] px-1.5 py-0.5 bg-red-50 dark:bg-red-900/20 rounded flex-shrink-0">
+          <span className="flex-shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
             {invalidMessage || t("usage.invalid")}
           </span>
         )}

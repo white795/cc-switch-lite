@@ -25,6 +25,48 @@ pub async fn list_sessions() -> Result<Vec<session_manager::SessionMeta>, String
 }
 
 #[tauri::command]
+pub async fn list_sessions_page(
+    providerId: Option<String>,
+    limit: usize,
+) -> Result<session_manager::listing::SessionPage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        session_manager::listing::list_page(providerId.as_deref(), limit)
+    })
+    .await
+    .map_err(|e| format!("Failed to list sessions: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_codex_session_titles() -> Result<std::collections::HashMap<String, String>, String>
+{
+    tauri::async_runtime::spawn_blocking(|| {
+        let started = std::time::Instant::now();
+        let titles = session_manager::providers::codex::load_thread_titles();
+        log::info!(
+            "[SESSION-PERF] codex_titles count={} elapsed_ms={}",
+            titles.len(),
+            started.elapsed().as_millis()
+        );
+        titles
+    })
+    .await
+    .map_err(|e| format!("Failed to load Codex session titles: {e}"))
+}
+
+#[tauri::command]
+pub async fn get_session_messages_page(
+    providerId: String,
+    sourcePath: String,
+    cursor: Option<session_manager::messages::MessageCursor>,
+) -> Result<session_manager::messages::MessagePage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        session_manager::messages::load_page(&providerId, std::path::Path::new(&sourcePath), cursor)
+    })
+    .await
+    .map_err(|e| format!("Failed to load session messages: {e}"))?
+}
+
+#[tauri::command]
 pub async fn get_session_messages(
     providerId: String,
     sourcePath: String,

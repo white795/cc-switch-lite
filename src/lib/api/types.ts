@@ -4,6 +4,7 @@ export type AppId =
   | "claude-desktop"
   | "codex"
   | "gemini"
+  | "agy"
   | "grokbuild"
   | "opencode"
   | "openclaw"

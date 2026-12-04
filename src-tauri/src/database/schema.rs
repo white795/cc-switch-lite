@@ -67,6 +67,7 @@ impl Database {
             enabled_claude BOOLEAN NOT NULL DEFAULT 0, enabled_codex BOOLEAN NOT NULL DEFAULT 0,
             enabled_gemini BOOLEAN NOT NULL DEFAULT 0, enabled_grokbuild BOOLEAN NOT NULL DEFAULT 0,
             enabled_opencode BOOLEAN NOT NULL DEFAULT 0,
+            enabled_agy BOOLEAN NOT NULL DEFAULT 0,
             enabled_mcode BOOLEAN NOT NULL DEFAULT 0,
             enabled_hermes BOOLEAN NOT NULL DEFAULT 0
         )",
@@ -97,6 +98,7 @@ impl Database {
             enabled_gemini BOOLEAN NOT NULL DEFAULT 0,
             enabled_grokbuild BOOLEAN NOT NULL DEFAULT 0,
             enabled_opencode BOOLEAN NOT NULL DEFAULT 0,
+            enabled_agy BOOLEAN NOT NULL DEFAULT 0,
             enabled_mcode BOOLEAN NOT NULL DEFAULT 0,
             enabled_hermes BOOLEAN NOT NULL DEFAULT 0,
             installed_at INTEGER NOT NULL DEFAULT 0,
@@ -568,6 +570,19 @@ impl Database {
                     19 => {
                         Self::migrate_v19_to_v20(conn)?;
                         Self::set_user_version(conn, 20)?;
+                    }
+                    20 => {
+                        for table in ["mcp_servers", "skills"] {
+                            if Self::table_exists(conn, table)? {
+                                Self::add_column_if_missing(
+                                    conn,
+                                    table,
+                                    "enabled_agy",
+                                    "BOOLEAN NOT NULL DEFAULT 0",
+                                )?;
+                            }
+                        }
+                        Self::set_user_version(conn, 21)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -3970,6 +3985,55 @@ mod tests {
         )?;
         assert_eq!(byte_offset, None, "存量行的字节游标必须为 NULL");
         assert_eq!(fingerprint, None, "存量行的尾部指纹必须为 NULL");
+        Ok(())
+    }
+
+    #[test]
+    fn agy_migration_preserves_usage_and_existing_app_flags() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let conn = lock_conn!(db.conn);
+        conn.execute_batch(
+            "INSERT INTO mcp_servers(id, name, server_config, enabled_gemini)
+                 VALUES ('m', 'MCP', '{\"command\":\"echo\"}', 1);
+             INSERT INTO skills(id, name, directory, installed_at, enabled_codex)
+                 VALUES ('s', 'Skill', 'skill', 0, 1);
+             INSERT INTO usage_daily_rollups(date, app_type, provider_id, model, service_tier,
+                 request_count, input_tokens, output_tokens, total_cost_usd)
+                 VALUES ('2026-12-01', 'codex', 'official', 'gpt-5.5', 'priority', 7, 500, 100, '2.5');
+             ALTER TABLE mcp_servers DROP COLUMN enabled_agy;
+             ALTER TABLE skills DROP COLUMN enabled_agy;",
+        )?;
+        Database::set_user_version(&conn, 20)?;
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        assert_eq!(Database::get_user_version(&conn)?, 21);
+        let mcp: (bool, bool) = conn.query_row(
+            "SELECT enabled_gemini, enabled_agy FROM mcp_servers WHERE id='m'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let skill: (bool, bool) = conn.query_row(
+            "SELECT enabled_codex, enabled_agy FROM skills WHERE id='s'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(mcp, (true, false));
+        assert_eq!(skill, (true, false));
+        let usage: (String, i64, i64, i64, String) = conn.query_row(
+            "SELECT service_tier, request_count, input_tokens, output_tokens, total_cost_usd
+             FROM usage_daily_rollups",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )?;
+        assert_eq!(usage, ("priority".into(), 7, 500, 100, "2.5".into()));
+        Database::apply_schema_migrations_on_conn(&conn)?;
         Ok(())
     }
 }

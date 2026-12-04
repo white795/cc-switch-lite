@@ -432,6 +432,7 @@ fn settings_contain_common_config(app_type: &AppType, settings: &Value, snippet:
         | AppType::Hermes
         | AppType::Pi
         | AppType::Mcode
+        | AppType::Agy
         | AppType::ClaudeDesktop => false,
     }
 }
@@ -508,6 +509,7 @@ pub(crate) fn remove_common_config_from_settings(
         | AppType::Hermes
         | AppType::Pi
         | AppType::Mcode
+        | AppType::Agy
         | AppType::ClaudeDesktop => Ok(settings.clone()),
     }
 }
@@ -569,6 +571,7 @@ fn apply_common_config_to_settings(
         | AppType::Hermes
         | AppType::Pi
         | AppType::Mcode
+        | AppType::Agy
         | AppType::ClaudeDesktop => Ok(settings.clone()),
     }
 }
@@ -977,6 +980,7 @@ impl LiveSnapshot {
 /// Write live configuration snapshot for a provider
 pub(crate) fn write_live_snapshot(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
     match app_type {
+        AppType::Agy => return Err(crate::agy_config::provider_unsupported()),
         AppType::Claude => {
             let path = get_claude_settings_path();
             let settings = sanitize_claude_settings_for_live(&provider.settings_config);
@@ -1174,6 +1178,9 @@ pub(crate) fn sync_current_provider_for_app_to_live(
     state: &AppState,
     app_type: &AppType,
 ) -> Result<(), AppError> {
+    if *app_type == AppType::Agy {
+        return Ok(());
+    }
     if app_type.is_additive_mode() {
         sync_all_providers_to_live(state, app_type)?;
     } else {
@@ -1231,7 +1238,7 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
 
     // Sync providers based on mode
     for app_type in AppType::all() {
-        if matches!(app_type, AppType::Pi | AppType::Mcode) {
+        if matches!(app_type, AppType::Pi | AppType::Mcode | AppType::Agy) {
             continue;
         }
         let result = if app_type.is_additive_mode() {
@@ -1277,6 +1284,7 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
 /// Read current live settings for an app type
 pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
     let settings = match app_type {
+        AppType::Agy => Err(crate::agy_config::provider_unsupported()),
         AppType::Codex => {
             let mut result = crate::codex_config::read_codex_live_settings()?;
             // `modelCatalog` is a cc-switch private field that lives only in
@@ -1415,6 +1423,7 @@ pub fn import_default_config(state: &AppState, app_type: AppType) -> Result<bool
     }
 
     let settings_config = match app_type {
+        AppType::Agy => return Ok(false),
         AppType::Codex => crate::codex_config::read_codex_live_settings()?,
         AppType::GrokBuild => {
             let mut settings = crate::grok_config::read_grok_live_settings()?;

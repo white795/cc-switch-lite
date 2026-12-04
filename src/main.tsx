@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import App from "./App";
 import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
 import "./index.css";
@@ -23,8 +24,13 @@ import {
   syncModelsDevPricingOnStartup,
 } from "./lib/modelsDevAutoSync";
 import { initializeWindowActivity } from "@/lib/windowActivity";
+import { isWindows } from "@/lib/platform";
 
 installGlobalErrorHandlers();
+
+if (isWindows()) {
+  document.documentElement.classList.add("is-windows");
+}
 
 // 根据平台添加 body class，便于平台特定样式
 try {
@@ -119,12 +125,14 @@ async function bootstrap() {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <FrontendErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-            <App />
-            <Toaster />
-          </ThemeProvider>
-        </QueryClientProvider>
+        <MotionConfig reducedMotion="user">
+          <QueryClientProvider client={queryClient}>
+            <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+              <App />
+              <Toaster />
+            </ThemeProvider>
+          </QueryClientProvider>
+        </MotionConfig>
       </FrontendErrorBoundary>
     </React.StrictMode>,
   );

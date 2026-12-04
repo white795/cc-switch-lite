@@ -16,6 +16,7 @@ export type AppType =
 
 /** Skill 应用启用状态 */
 export interface SkillApps {
+  agy?: boolean;
   claude: boolean;
   "claude-desktop"?: boolean;
   codex: boolean;

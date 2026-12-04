@@ -63,21 +63,28 @@ pub fn get_usage_trends(
 
 /// 获取 Provider 统计
 #[tauri::command]
-pub fn get_provider_stats(
+pub async fn get_provider_stats(
     state: State<'_, AppState>,
     start_date: Option<i64>,
     end_date: Option<i64>,
     app_type: Option<String>,
     provider_name: Option<String>,
     model: Option<String>,
+    include_performance: Option<bool>,
 ) -> Result<Vec<ProviderStats>, AppError> {
-    state.db.get_provider_stats(
-        start_date,
-        end_date,
-        app_type.as_deref(),
-        provider_name.as_deref(),
-        model.as_deref(),
-    )
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.provider_stats_with_performance(
+            start_date,
+            end_date,
+            app_type.as_deref(),
+            provider_name.as_deref(),
+            model.as_deref(),
+            include_performance.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| AppError::Message(e.to_string()))?
 }
 
 /// 获取模型统计

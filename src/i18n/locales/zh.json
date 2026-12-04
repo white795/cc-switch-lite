@@ -1,4 +1,8 @@
 {
+  "agy": {
+    "officialSubscription": "官方订阅",
+    "nativeLoginDescription": "使用 Antigravity 自身的 Google 官方登录，账号与订阅由 Antigravity 管理。"
+  },
   "performance": {
     "timeAndFirst": "用时 / 首字",
     "turn": "整轮",
@@ -730,8 +734,8 @@
     "unifyCodexHistoryRestoreNothing": "当前 Codex 目录没有可恢复的迁移备份",
     "unifyCodexHistoryRestoreSkippedToggleOn": "统一会话历史开关已重新开启，已跳过还原",
     "appVisibility": {
-      "title": "主页面显示",
-      "description": "选择在主页面显示的应用",
+      "title": "应用显示",
+      "description": "选择配置栏及会话、统计筛选中的应用，至少保留一个配置应用。隐藏不会停止扫描，也不会从“全部”中排除历史数据。",
       "claudeDesc": "Anthropic Claude Code CLI",
       "codexDesc": "OpenAI Codex CLI",
       "geminiDesc": "Google Gemini CLI",
@@ -920,7 +924,13 @@
       "defaultCostMultiplierRequired": "默认倍率不能为空",
       "defaultCostMultiplierInvalid": "默认倍率格式不正确"
     },
-    "saveFailedGeneric": "保存失败，请重试"
+    "saveFailedGeneric": "保存失败，请重试",
+    "accentColor": "全局主色",
+    "accentColorHint": "固定应用于全部模块与应用的统一强调色，立即生效。",
+    "accentSteel": "冷钢蓝",
+    "accentSilver": "极简纯银",
+    "accentAmber": "香槟暖金",
+    "accentCoral": "赤陶珊瑚"
   },
   "apps": {
     "claude": "Claude",
@@ -1122,6 +1132,12 @@
     "deleteSelected": "批量删除",
     "batchDeleting": "删除中...",
     "loadingSessions": "加载会话中...",
+    "loadMore": "加载更早会话（已加载 {{count}} 条）",
+    "loadMoreMessages": "加载后续消息（已加载 {{count}} 条）",
+    "loadingMore": "正在加载更多…",
+    "allLoaded": "已全部加载",
+    "loadPerformance": "查看性能统计",
+    "loadFailed": "会话加载失败，请重试。",
     "noSessions": "未发现会话",
     "piRelativeSessionDir": "Pi 的 sessionDir 相对于启动 Pi 时的目录，全局浏览器无法安全枚举。请改用绝对 sessionDir，之后即可在此浏览全部 Pi 会话：",
     "piDiscoveryUnavailable": "无法检查 Pi 会话：{{error}}",
@@ -1734,10 +1750,12 @@
     "provider": "供应商",
     "billingModel": "计费模型",
     "inputTokens": "输入",
+    "inputAndCache": "输入 / 缓存",
     "outputTokens": "输出",
     "cacheReadTokens": "缓存命中",
     "cacheCreationTokens": "缓存创建",
     "timingInfo": "用时/首字",
+    "timingAndSpeed": "用时 / 首字 · 速率",
     "status": "状态",
     "multiplier": "倍率",
     "requestModel": "请求模型",
@@ -3262,5 +3280,21 @@
     "expiredHint": "请运行 {{tool}} 命令刷新登录",
     "queryFailed": "查询失败",
     "refresh": "刷新"
+  },
+  "nav": {
+    "config": "配置",
+    "usage": "统计",
+    "sessions": "会话",
+    "providers": "供应商",
+    "mcp": "MCP",
+    "skills": "Skills",
+    "prompts": "提示词",
+    "workspace": "工作区",
+    "env": "环境变量",
+    "tools": "工具权限",
+    "agents": "默认代理",
+    "memory": "记忆",
+    "openWebUI": "打开 WebUI",
+    "backToSkills": "返回 Skills"
   }
 }

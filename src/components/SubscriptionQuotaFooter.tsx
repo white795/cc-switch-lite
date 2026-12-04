@@ -202,7 +202,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
           <button
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50 flex-shrink-0"
+            className="flex-shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("subscription.refresh")}
           >
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
@@ -218,13 +218,13 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
   );
   if (tiers.length === 0) return null;
 
-  // ── inline 模式：紧凑两行显示 ──
+  // ── inline 模式：紧凑暗调配额胶囊 ──
   if (inline) {
     return (
-      <div className="flex flex-col items-end gap-1 text-xs whitespace-nowrap flex-shrink-0">
+      <div className="flex flex-shrink-0 flex-col items-end gap-1 rounded-control border border-border/70 bg-inset/80 px-2.5 py-1.5 text-xs whitespace-nowrap">
         {/* 第一行：查询时间 + 刷新 */}
-        <div className="flex items-center gap-2 justify-end">
-          <span className="text-[10px] text-muted-foreground/70 flex items-center gap-1">
+        <div className="flex items-center justify-end gap-1.5">
+          <span className="flex items-center gap-1 text-[11px] text-muted-foreground/75 tabular-nums">
             <Clock size={10} />
             {quota.queriedAt
               ? formatRelativeTime(quota.queriedAt, now, t)
@@ -236,15 +236,15 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="flex-shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
 
         {/* 第二行：各 tier 使用百分比 */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 text-[11px] tabular-nums">
           {tiers
             .filter((tier) => !HIDDEN_INLINE_TIERS.has(tier.name))
             .map((tier) => (
@@ -257,14 +257,14 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
 
   // ── 展开模式：详细信息 ──
   return (
-    <div className="mt-3 rounded-xl border border-border-default bg-card px-4 py-3 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
+    <div className="mt-3 rounded-card border border-border/80 bg-inset/75 px-4 py-3">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-xs font-medium text-muted-foreground">
           {t("subscription.title", { defaultValue: "Subscription Quota" })}
         </span>
         <div className="flex items-center gap-2">
           {quota.queriedAt && (
-            <span className="text-[10px] text-muted-foreground/70 flex items-center gap-1">
+            <span className="flex items-center gap-1 text-[11px] text-muted-foreground/75 tabular-nums">
               <Clock size={10} />
               {formatRelativeTime(quota.queriedAt, now, t)}
             </span>
@@ -272,7 +272,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
           <button
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50"
+            className="rounded p-1 text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-50"
             title={t("subscription.refresh")}
           >
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
@@ -288,9 +288,9 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
 
       {/* 超额使用 */}
       {quota.extraUsage?.isEnabled && (
-        <div className="mt-2 pt-2 border-t border-border-default text-xs text-gray-500 dark:text-gray-400">
+        <div className="mt-2 border-t border-border/65 pt-2 text-xs text-muted-foreground">
           <span className="font-medium">{t("subscription.extraUsage")}: </span>
-          <span className="tabular-nums">
+          <span className="font-mono tabular-nums text-foreground">
             {quota.extraUsage.currency === "USD" ? "$" : ""}
             {(quota.extraUsage.usedCredits ?? 0).toFixed(2)}
             {quota.extraUsage.monthlyLimit != null && (
@@ -362,31 +362,31 @@ const TierBar: React.FC<{
       </span>
 
       {/* 进度条 */}
-      <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.08]">
         <div
           className={`h-full rounded-full transition-all ${
             tier.utilization >= 90
               ? "bg-red-500"
               : tier.utilization >= 70
-                ? "bg-orange-500"
-                : "bg-green-500"
+                ? "bg-amber-500"
+                : "bg-primary"
           }`}
           style={{ width: `${Math.min(tier.utilization, 100)}%` }}
         />
       </div>
 
       <div
-        className="flex items-center gap-2 flex-shrink-0"
+        className="flex flex-shrink-0 items-center gap-2"
         style={{ width: "30%" }}
       >
         <span
-          className={`font-semibold tabular-nums ${utilizationColor(tier.utilization)}`}
+          className={`font-mono font-semibold tabular-nums ${utilizationColor(tier.utilization)}`}
         >
           {Math.round(tier.utilization)}%
         </span>
         {resetText && (
           <span
-            className="text-[10px] text-muted-foreground/70 truncate"
+            className="truncate text-[11px] text-muted-foreground/75"
             title={resetText}
           >
             {resetText}

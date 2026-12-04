@@ -27,6 +27,8 @@ import {
   LayoutDashboard,
   Loader2,
   RefreshCw,
+  SlidersHorizontal,
+  Layers,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Provider, VisibleApps } from "@/types";
@@ -55,6 +57,7 @@ import {
 import { isTextEditableTarget } from "@/utils/domUtils";
 import { deepClone } from "@/utils/deepClone";
 import { cn } from "@/lib/utils";
+import { SPRING_RAIL, VIEW_TRANSITION } from "@/lib/motion";
 import {
   isWindows,
   isLinux,
@@ -63,10 +66,12 @@ import {
 } from "@/lib/platform";
 import { AppSwitcher } from "@/components/AppSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { ProviderIcon } from "@/components/ProviderIcon";
 import { AddProviderDialog } from "@/components/providers/AddProviderDialog";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SettingsPage } from "@/components/settings/SettingsPage";
+import { UsageModulePage } from "@/components/usage/UsageModulePage";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import UsageScriptModal from "@/components/UsageScriptModal";
 import UnifiedMcpPanel from "@/components/mcp/UnifiedMcpPanel";
@@ -101,14 +106,16 @@ import AgentsDefaultsPanel from "@/components/openclaw/AgentsDefaultsPanel";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
 import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
 import {
-  APP_IDS,
+  CONFIG_APP_IDS,
   DEFAULT_VISIBLE_APPS,
-  HOME_APP_IDS,
+  type ConfigAppId,
   type HomeAppId,
 } from "@/config/appConfig";
 
 type View =
   | "providers"
+  | "usage"
+  | "sessions"
   | "settings"
   | "prompts"
   | "skills"
@@ -116,12 +123,30 @@ type View =
   | "mcp"
   | "agents"
   | "universal"
-  | "sessions"
   | "workspace"
   | "openclawEnv"
   | "openclawTools"
   | "openclawAgents"
   | "hermesMemory";
+
+type PrimaryModule = "config" | "usage" | "sessions";
+
+type ConfigSubTabView =
+  | "providers"
+  | "mcp"
+  | "skills"
+  | "prompts"
+  | "workspace"
+  | "openclawEnv"
+  | "openclawTools"
+  | "openclawAgents"
+  | "hermesMemory";
+
+interface ConfigSubTabItem {
+  id: ConfigSubTabView;
+  label: string;
+  icon: React.ReactNode;
+}
 
 interface SyncStatusUpdatedPayload {
   source?: string;
@@ -130,12 +155,12 @@ interface SyncStatusUpdatedPayload {
 }
 
 const DEFAULT_DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px
-const HEADER_HEIGHT = 64; // px
+const HEADER_HEIGHT = 48; // px
 
 const STORAGE_KEY = "cc-switch-last-app";
-const getInitialApp = (): Exclude<AppId, "gemini"> => {
-  const saved = localStorage.getItem(STORAGE_KEY) as AppId | null;
-  if (saved && saved !== "gemini" && APP_IDS.includes(saved)) {
+const getInitialApp = (): ConfigAppId => {
+  const saved = localStorage.getItem(STORAGE_KEY) as ConfigAppId | null;
+  if (saved && CONFIG_APP_IDS.includes(saved)) {
     return saved;
   }
   return "claude";
@@ -144,6 +169,8 @@ const getInitialApp = (): Exclude<AppId, "gemini"> => {
 const VIEW_STORAGE_KEY = "cc-switch-last-view";
 const VALID_VIEWS: View[] = [
   "providers",
+  "usage",
+  "sessions",
   "settings",
   "prompts",
   "skills",
@@ -151,7 +178,6 @@ const VALID_VIEWS: View[] = [
   "mcp",
   "agents",
   "universal",
-  "sessions",
   "workspace",
   "openclawEnv",
   "openclawTools",
@@ -167,23 +193,37 @@ const getInitialView = (): View => {
   return "providers";
 };
 
+const isConfigView = (view: View): boolean =>
+  view !== "usage" && view !== "sessions" && view !== "settings";
+
 function App() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
 
-  const [activeApp, setActiveApp] = useState(getInitialApp);
-  const [agyHome, setAgyHome] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved === "agy" || saved === "gemini";
-  });
-  const homeApp = agyHome ? "agy" : activeApp;
+  const [activeApp, setActiveApp] = useState<ConfigAppId>(getInitialApp);
   const sharedFeatureApp: AppId =
     activeApp === "claude-desktop" ? "claude" : activeApp;
   const [currentView, setCurrentView] = useState<View>(getInitialView);
-  const isProviderHome = currentView === "providers" && !agyHome;
+  const [lastConfigView, setLastConfigView] = useState<View>(() => {
+    const initial = getInitialView();
+    return isConfigView(initial) ? initial : "providers";
+  });
+  const [viewBeforeSettings, setViewBeforeSettings] =
+    useState<View>("providers");
+
+  const activePrimaryModule: PrimaryModule | null =
+    currentView === "settings"
+      ? null
+      : currentView === "usage"
+        ? "usage"
+        : currentView === "sessions"
+          ? "sessions"
+          : "config";
+  const isInConfigModule = activePrimaryModule === "config";
+  const isProviderHome = currentView === "providers";
+
   const [skillsDiscoverySource, setSkillsDiscoverySource] =
     useState<SkillsPageSource>("repos");
-  const [settingsDefaultTab, setSettingsDefaultTab] = useState("general");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
   const [mcpManagementBusy, setMcpManagementBusy] = useState(false);
@@ -199,13 +239,66 @@ function App() {
 
   useEffect(() => {
     localStorage.setItem(VIEW_STORAGE_KEY, currentView);
+    if (isConfigView(currentView)) {
+      setLastConfigView(currentView);
+    }
   }, [currentView]);
 
   const { data: settingsData } = useSettingsQuery();
+  const isWindowsPlatform = isWindows();
   const useAppWindowControls =
     isLinux() && (settingsData?.useAppWindowControls ?? false);
   const dragBarHeight = useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
   const contentTopOffset = dragBarHeight + HEADER_HEIGHT;
+
+  const headerRef = useRef<HTMLElement | null>(null);
+  const navItemRefs = useRef<Record<PrimaryModule, HTMLButtonElement | null>>({
+    config: null,
+    usage: null,
+    sessions: null,
+  });
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [headerFilament, setHeaderFilament] = useState<{
+    x: number;
+    animate: boolean;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const updateHeaderFilament = (animate: boolean) => {
+      const headerEl = headerRef.current;
+      const targetEl = activePrimaryModule
+        ? navItemRefs.current[activePrimaryModule]
+        : currentView === "settings"
+          ? settingsButtonRef.current
+          : null;
+      if (!headerEl || !targetEl) return;
+
+      const headerRect = headerEl.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      if (headerRect.width <= 0 || targetRect.width <= 0) return;
+
+      const centerX = targetRect.left - headerRect.left + targetRect.width / 2;
+      setHeaderFilament((prev) => {
+        if (prev && Math.abs(prev.x - centerX) < 0.5) {
+          return prev;
+        }
+        return { x: centerX, animate: Boolean(prev) && animate };
+      });
+    };
+
+    updateHeaderFilament(true);
+
+    const headerEl = headerRef.current;
+    if (!headerEl || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      updateHeaderFilament(false);
+    });
+    observer.observe(headerEl);
+    return () => observer.disconnect();
+  }, [activePrimaryModule, currentView, i18n.language]);
   const visibleApps = useMemo<VisibleApps>(
     () => ({
       ...DEFAULT_VISIBLE_APPS,
@@ -214,37 +307,60 @@ function App() {
     [settingsData?.visibleApps],
   );
 
-  const selectHomeApp = (app: HomeAppId) => {
-    setAgyHome(app === "agy");
-    if (app !== "agy") setActiveApp(app);
+  const selectConfigApp = (app: HomeAppId) => {
+    setActiveApp(app);
   };
 
   useEffect(() => {
-    if (!visibleApps[homeApp]) {
-      selectHomeApp(HOME_APP_IDS.find((app) => visibleApps[app]) ?? "claude");
+    if (!visibleApps[activeApp]) {
+      const nextApp =
+        CONFIG_APP_IDS.find((app) => visibleApps[app]) ?? "claude";
+      setActiveApp(nextApp);
     }
-  }, [visibleApps, homeApp]);
+  }, [visibleApps, activeApp]);
 
-  // Fallback from sessions view when switching to an app without session support
+  // 切换应用时自动校验当前配置子页是否受该应用支持，不支持则回落到供应商页
   useEffect(() => {
-    if (currentView === "mcp" && sharedFeatureApp === "pi") {
+    if (!isConfigView(currentView)) return;
+
+    const isOpenClawOnlyView =
+      currentView === "workspace" ||
+      currentView === "openclawEnv" ||
+      currentView === "openclawTools" ||
+      currentView === "openclawAgents";
+    if (isOpenClawOnlyView && activeApp !== "openclaw") {
       setCurrentView("providers");
       return;
     }
+
+    if (currentView === "hermesMemory" && activeApp !== "hermes") {
+      setCurrentView("providers");
+      return;
+    }
+
     if (
-      currentView === "sessions" &&
-      sharedFeatureApp !== "claude" &&
-      sharedFeatureApp !== "codex" &&
-      sharedFeatureApp !== "grokbuild" &&
-      sharedFeatureApp !== "opencode" &&
-      sharedFeatureApp !== "openclaw" &&
-      sharedFeatureApp !== "hermes" &&
-      sharedFeatureApp !== "pi" &&
-      sharedFeatureApp !== "mcode"
+      currentView === "mcp" &&
+      (sharedFeatureApp === "pi" || activeApp === "openclaw")
+    ) {
+      setCurrentView("providers");
+      return;
+    }
+
+    if (
+      (currentView === "skills" || currentView === "skillsDiscovery") &&
+      sharedFeatureApp === "openclaw"
+    ) {
+      setCurrentView("providers");
+      return;
+    }
+
+    if (
+      currentView === "prompts" &&
+      (activeApp === "openclaw" || activeApp === "hermes")
     ) {
       setCurrentView("providers");
     }
-  }, [sharedFeatureApp, currentView]);
+  }, [activeApp, sharedFeatureApp, currentView]);
 
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
   const [usageProvider, setUsageProvider] = useState<Provider | null>(null);
@@ -283,11 +399,9 @@ function App() {
   const skillsPageRef = useRef<any>(null);
   const unifiedSkillsPanelRef = useRef<any>(null);
   // 订阅未管理 Skill 的共享缓存（实际扫描由 UnifiedSkillsPanel 进入页面时触发）。
-  // 这里 enabled 默认 false，仅用于「导入」按钮的绿点提示，不主动发起扫描。
+  // 这里 enabled 默认 false，仅用于「导入」按钮的圆点提示，不主动发起扫描。
   const { data: unmanagedSkills } = useScanUnmanagedSkills();
   const hasUnmanagedSkills = (unmanagedSkills?.length ?? 0) > 0;
-  const addActionButtonClass =
-    "bg-orange-500 hover:bg-orange-600 dark:bg-orange-500 dark:hover:bg-orange-600 text-white shadow-lg shadow-orange-500/30 dark:shadow-orange-500/40 rounded-full w-8 h-8";
 
   const { data, isLoading, refetch } = useProvidersQuery(activeApp);
   const { data: piCurrentState } = usePiCurrentState(activeApp === "pi");
@@ -297,23 +411,90 @@ function App() {
     activeApp === "openclaw" &&
     (isProviderHome ||
       currentView === "workspace" ||
-      currentView === "sessions" ||
       currentView === "openclawEnv" ||
       currentView === "openclawTools" ||
       currentView === "openclawAgents");
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
   const hasSkillsSupport = sharedFeatureApp !== "openclaw";
-  const hasSessionSupport =
-    sharedFeatureApp === "claude" ||
-    sharedFeatureApp === "codex" ||
-    sharedFeatureApp === "grokbuild" ||
-    sharedFeatureApp === "opencode" ||
-    sharedFeatureApp === "openclaw" ||
-    sharedFeatureApp === "hermes" ||
-    sharedFeatureApp === "pi" ||
-    sharedFeatureApp === "mcode";
-  const hasMcpSupport = sharedFeatureApp !== "pi";
+  const hasMcpSupport = sharedFeatureApp !== "pi" && activeApp !== "openclaw";
+
+  const configSubTabs = useMemo<ConfigSubTabItem[]>(() => {
+    const providerTab: ConfigSubTabItem = {
+      id: "providers",
+      label: t("nav.providers", { defaultValue: "供应商" }),
+      icon: <Layers className="h-3.5 w-3.5" />,
+    };
+
+    if (activeApp === "openclaw") {
+      return [
+        providerTab,
+        {
+          id: "workspace",
+          label: t("nav.workspace", { defaultValue: "工作区" }),
+          icon: <FolderOpen className="h-3.5 w-3.5" />,
+        },
+        {
+          id: "openclawEnv",
+          label: t("nav.env", { defaultValue: "环境变量" }),
+          icon: <KeyRound className="h-3.5 w-3.5" />,
+        },
+        {
+          id: "openclawTools",
+          label: t("nav.tools", { defaultValue: "工具权限" }),
+          icon: <Shield className="h-3.5 w-3.5" />,
+        },
+        {
+          id: "openclawAgents",
+          label: t("nav.agents", { defaultValue: "默认代理" }),
+          icon: <Cpu className="h-3.5 w-3.5" />,
+        },
+      ];
+    }
+
+    if (activeApp === "hermes") {
+      return [
+        providerTab,
+        {
+          id: "mcp",
+          label: t("nav.mcp", { defaultValue: "MCP" }),
+          icon: <McpIcon size={14} />,
+        },
+        {
+          id: "skills",
+          label: t("nav.skills", { defaultValue: "Skills" }),
+          icon: <Wrench className="h-3.5 w-3.5" />,
+        },
+        {
+          id: "hermesMemory",
+          label: t("nav.memory", { defaultValue: "记忆" }),
+          icon: <Brain className="h-3.5 w-3.5" />,
+        },
+      ];
+    }
+
+    const tabs: ConfigSubTabItem[] = [providerTab];
+    if (hasMcpSupport) {
+      tabs.push({
+        id: "mcp",
+        label: t("nav.mcp", { defaultValue: "MCP" }),
+        icon: <McpIcon size={14} />,
+      });
+    }
+    if (hasSkillsSupport) {
+      tabs.push({
+        id: "skills",
+        label: t("nav.skills", { defaultValue: "Skills" }),
+        icon: <Wrench className="h-3.5 w-3.5" />,
+      });
+    }
+    tabs.push({
+      id: "prompts",
+      label: t("nav.prompts", { defaultValue: "提示词" }),
+      icon: <Book className="h-3.5 w-3.5" />,
+    });
+    return tabs;
+  }, [activeApp, hasMcpSupport, hasSkillsSupport, t]);
 
   const {
     addProvider,
@@ -493,8 +674,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // settingsData 未加载时跳过，避免用 fallback false 覆盖 Rust 侧已设好的装饰状态
-    if (!settingsData) return;
+    // 仅 Linux 支持在设置中动态切换系统装饰；Windows 在 Rust 侧固定无边框，macOS 走 Overlay 标题栏
+    if (!isLinux() || !settingsData) return;
 
     const syncWindowDecorations = async () => {
       try {
@@ -580,7 +761,7 @@ function App() {
   useEffect(() => {
     const checkEnvOnSwitch = async () => {
       try {
-        if (activeApp === "mcode") return;
+        if (activeApp === "mcode" || activeApp === "agy") return;
         const conflicts = await checkEnvConflicts(activeApp);
 
         if (conflicts.length > 0) {
@@ -610,6 +791,7 @@ function App() {
   }, [activeApp]);
 
   const currentViewRef = useRef(currentView);
+  const viewBeforeSettingsRef = useRef(viewBeforeSettings);
   const managementBusy =
     mcpManagementBusy || skillsNavigationBusy || promptNavigationBusy;
   const managementBusyRef = useRef(false);
@@ -620,14 +802,30 @@ function App() {
   }, [currentView]);
 
   useEffect(() => {
+    viewBeforeSettingsRef.current = viewBeforeSettings;
+  }, [viewBeforeSettings]);
+
+  const toggleSettingsView = () => {
+    if (managementBusyRef.current) return;
+    if (currentViewRef.current === "settings") {
+      setCurrentView(viewBeforeSettingsRef.current || "providers");
+      return;
+    }
+    setViewBeforeSettings(currentViewRef.current);
+    setCurrentView("settings");
+  };
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "," && (event.metaKey || event.ctrlKey)) {
-        if (managementBusyRef.current) {
-          event.preventDefault();
-          return;
-        }
         event.preventDefault();
-        setCurrentView("settings");
+        if (managementBusyRef.current) return;
+        if (currentViewRef.current === "settings") {
+          setCurrentView(viewBeforeSettingsRef.current || "providers");
+        } else {
+          setViewBeforeSettings(currentViewRef.current);
+          setCurrentView("settings");
+        }
         return;
       }
 
@@ -636,13 +834,19 @@ function App() {
       if (document.body.style.overflow === "hidden") return;
 
       const view = currentViewRef.current;
-      if (view === "providers") return;
       if (managementBusyRef.current) return;
-
       if (isTextEditableTarget(event.target)) return;
 
-      event.preventDefault();
-      setCurrentView(view === "skillsDiscovery" ? "skills" : "providers");
+      if (view === "settings") {
+        event.preventDefault();
+        setCurrentView(viewBeforeSettingsRef.current || "providers");
+        return;
+      }
+
+      if (view === "skillsDiscovery") {
+        event.preventDefault();
+        setCurrentView("skills");
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -773,7 +977,7 @@ function App() {
       settingsConfig: deepClone(provider.settingsConfig),
       websiteUrl: provider.websiteUrl,
       category: provider.category,
-      sortIndex: newSortIndex, // 复制原 sortIndex + 1
+      sortIndex: newSortIndex,
       meta: provider.meta ? deepClone(provider.meta) : undefined,
       icon: provider.icon,
       iconColor: provider.iconColor,
@@ -855,7 +1059,7 @@ function App() {
               defaultValue: "排序更新失败",
             }),
           );
-          return; // 如果排序更新失败，不继续添加
+          return;
         }
       }
     }
@@ -973,188 +1177,570 @@ function App() {
     setCurrentView("skillsDiscovery");
   };
 
-  const renderContent = () => {
-    const content = (() => {
-      switch (currentView) {
-        case "settings":
-          return (
-            <SettingsPage
-              open={true}
-              onOpenChange={() => setCurrentView("providers")}
-              onImportSuccess={handleImportSuccess}
-              defaultTab={settingsDefaultTab}
-              initialUsageApp={agyHome ? "agy" : undefined}
-            />
-          );
-        case "prompts":
-          return (
-            <PromptPanel
-              ref={promptPanelRef}
-              open={true}
-              onOpenChange={() => setCurrentView("providers")}
-              appId={sharedFeatureApp}
-              onInteractionBlockedChange={setPromptManagementBusy}
-              onNavigationBlockedChange={setPromptNavigationBusy}
-              onPrimaryActionChange={setPromptPrimaryAction}
-            />
-          );
-        case "hermesMemory":
-          return <HermesMemoryPanel />;
-        case "skills":
-          return (
-            <UnifiedSkillsPanel
-              ref={unifiedSkillsPanelRef}
-              onOpenDiscovery={handleOpenSkillsDiscovery}
-              onInteractionBlockedChange={setSkillsManagementBusy}
-              onNavigationBlockedChange={setSkillsNavigationBusy}
-              onCheckUpdatesStateChange={setSkillsCheckUpdatesState}
-              currentApp={
-                sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
-              }
-            />
-          );
-        case "skillsDiscovery":
-          return (
-            <SkillsPage
-              ref={skillsPageRef}
-              initialApp={
-                sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
-              }
-              onSourceChange={setSkillsDiscoverySource}
-            />
-          );
-        case "mcp":
-          return (
-            <UnifiedMcpPanel
-              ref={mcpPanelRef}
-              onOpenChange={() => setCurrentView("providers")}
-              onInteractionBlockedChange={setMcpManagementBusy}
-            />
-          );
-        case "agents":
-          return (
-            <AgentsPanel onOpenChange={() => setCurrentView("providers")} />
-          );
-        case "universal":
-          return (
-            <div className="px-6 pt-4">
-              <UniversalProviderPanel />
-            </div>
-          );
+  const handleSwitchPrimaryModule = (module: PrimaryModule) => {
+    if (managementBusy) return;
+    if (module === "usage") {
+      setCurrentView("usage");
+      return;
+    }
+    if (module === "sessions") {
+      setCurrentView("sessions");
+      return;
+    }
+    if (isInConfigModule && currentView === "skillsDiscovery") {
+      setCurrentView("skills");
+      return;
+    }
+    const targetConfigView = isConfigView(lastConfigView)
+      ? lastConfigView
+      : "providers";
+    setCurrentView(targetConfigView);
+  };
 
-        case "sessions":
-          return (
-            <SessionManagerPage
-              key={sharedFeatureApp}
-              appId={sharedFeatureApp}
-            />
-          );
-        case "workspace":
-          return <WorkspaceFilesPanel />;
-        case "openclawEnv":
-          return <EnvPanel />;
-        case "openclawTools":
-          return <ToolsPanel />;
-        case "openclawAgents":
-          return <AgentsDefaultsPanel />;
-        default:
-          if (agyHome) return <SessionManagerPage appId="agy" />;
-          return (
-            <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div
-                ref={providerScrollContainerRef}
-                className="flex-1 overflow-y-auto overflow-x-hidden pb-12 px-1"
-              >
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeApp}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                    className="space-y-4"
-                  >
-                    <ProviderList
-                      providers={providers}
-                      currentProviderId={currentProviderId}
-                      appId={activeApp}
-                      isLoading={isLoading}
-                      onSwitch={
-                        activeApp === "pi"
-                          ? handleEnablePiProvider
-                          : switchProvider
-                      }
-                      onEdit={(provider) => {
-                        setEditingProvider(provider);
-                      }}
-                      onDelete={(provider) =>
-                        setConfirmAction({ provider, action: "delete" })
-                      }
-                      onRemoveFromConfig={
-                        activeApp === "opencode" ||
-                        activeApp === "openclaw" ||
-                        activeApp === "hermes" ||
-                        activeApp === "pi" ||
-                        activeApp === "mcode"
-                          ? (provider) =>
-                              setConfirmAction({ provider, action: "remove" })
-                          : undefined
-                      }
-                      onDisableOmo={
-                        activeApp === "opencode" ? handleDisableOmo : undefined
-                      }
-                      onDisableOmoSlim={
-                        activeApp === "opencode"
-                          ? handleDisableOmoSlim
-                          : undefined
-                      }
-                      onDuplicate={handleDuplicateProvider}
-                      onConfigureUsage={setUsageProvider}
-                      onOpenWebsite={handleOpenWebsite}
-                      onOpenTerminal={
-                        activeApp === "claude" ? handleOpenTerminal : undefined
-                      }
-                      onCreate={() => setIsAddOpen(true)}
-                      onSetAsDefault={
-                        activeApp === "openclaw"
-                          ? setAsDefaultModel
-                          : activeApp === "hermes"
-                            ? switchProvider
-                            : undefined
-                      }
-                    />
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            </div>
-          );
-      }
-    })();
+  const renderConfigActions = () => {
+    if (currentView === "providers") {
+      if (activeApp === "agy") return null;
+      return (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {activeApp === "hermes" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void openHermesWebUI()}
+              title={t("hermes.webui.open")}
+              className="h-7 px-2.5 text-xs"
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              <span>{t("nav.openWebUI", { defaultValue: "WebUI" })}</span>
+            </Button>
+          )}
+          <Button
+            onClick={() => setIsAddOpen(true)}
+            size="sm"
+            className="h-7 gap-1.5 px-3 text-xs"
+            aria-label={t("provider.addNewProvider")}
+            title={t("provider.addNewProvider")}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t("header.addProvider")}</span>
+          </Button>
+        </div>
+      );
+    }
 
-    return (
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={currentView}
-          className="flex flex-1 min-h-0 flex-col"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+    if (currentView === "prompts" && promptPrimaryAction) {
+      return (
+        <Button
+          size="sm"
+          disabled={promptManagementBusy}
+          onClick={() => promptPanelRef.current?.openAdd()}
+          className="h-7 gap-1.5 px-3 text-xs disabled:opacity-100"
         >
-          {content}
+          <Plus className="h-3.5 w-3.5" />
+          <span>
+            {t(
+              promptPrimaryAction === "template"
+                ? "pi.prompts.newTemplate"
+                : "prompts.add",
+            )}
+          </span>
+        </Button>
+      );
+    }
+
+    if (currentView === "mcp") {
+      return (
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={mcpManagementBusy}
+            onClick={() => mcpPanelRef.current?.openImport()}
+            className="h-7 gap-1.5 px-2.5 text-xs disabled:opacity-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t("mcp.importExisting")}</span>
+          </Button>
+          <Button
+            size="sm"
+            disabled={mcpManagementBusy}
+            onClick={() => mcpPanelRef.current?.openAdd()}
+            className="h-7 gap-1.5 px-3 text-xs disabled:opacity-100"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t("mcp.addMcp")}</span>
+          </Button>
+        </div>
+      );
+    }
+
+    if (currentView === "skills") {
+      return (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={
+              skillsManagementBusy ||
+              skillsCheckUpdatesState.isChecking ||
+              !skillsCheckUpdatesState.hasSkills
+            }
+            onClick={() => unifiedSkillsPanelRef.current?.checkUpdates()}
+            className={cn(
+              "h-7 gap-1.5 px-2 text-xs",
+              skillsManagementBusy && "disabled:opacity-100",
+            )}
+          >
+            {skillsCheckUpdatesState.isChecking ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {skillsCheckUpdatesState.isChecking
+                ? t("skills.checkingUpdates")
+                : t("skills.checkUpdates")}
+            </span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={skillsManagementBusy}
+            onClick={() =>
+              unifiedSkillsPanelRef.current?.openRestoreFromBackup()
+            }
+            className="h-7 gap-1.5 px-2 text-xs disabled:opacity-100"
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>{t("skills.restoreFromBackup.button")}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={skillsManagementBusy}
+            onClick={() => unifiedSkillsPanelRef.current?.openInstallFromZip()}
+            className="h-7 gap-1.5 px-2 text-xs disabled:opacity-100"
+          >
+            <FolderArchive className="h-3.5 w-3.5" />
+            <span>{t("skills.installFromZip.button")}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={skillsManagementBusy}
+            onClick={() => unifiedSkillsPanelRef.current?.openImport()}
+            className="relative h-7 gap-1.5 px-2 text-xs disabled:opacity-100"
+            title={
+              hasUnmanagedSkills ? t("skills.unmanagedAvailable") : undefined
+            }
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t("skills.import")}</span>
+            {hasUnmanagedSkills && (
+              <span
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"
+                aria-hidden="true"
+              />
+            )}
+          </Button>
+          <Button
+            size="sm"
+            disabled={skillsManagementBusy}
+            onClick={() => unifiedSkillsPanelRef.current?.openDiscovery()}
+            className="h-7 gap-1.5 px-2.5 text-xs disabled:opacity-100"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span>{t("skills.discover")}</span>
+          </Button>
+        </div>
+      );
+    }
+
+    if (currentView === "skillsDiscovery") {
+      return (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {getSkillsPageHeaderActions(skillsDiscoverySource).map(
+            ({ key, labelKey, Icon, execute }) => (
+              <Button
+                key={key}
+                variant="outline"
+                size="sm"
+                onClick={() => execute(skillsPageRef.current)}
+                className="h-7 gap-1.5 px-2.5 text-xs"
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{t(labelKey)}</span>
+              </Button>
+            ),
+          )}
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const renderConfigViewContent = () => {
+    switch (currentView) {
+      case "prompts":
+        return (
+          <PromptPanel
+            ref={promptPanelRef}
+            open={true}
+            onOpenChange={() => setCurrentView("providers")}
+            appId={sharedFeatureApp}
+            onInteractionBlockedChange={setPromptManagementBusy}
+            onNavigationBlockedChange={setPromptNavigationBusy}
+            onPrimaryActionChange={setPromptPrimaryAction}
+          />
+        );
+      case "hermesMemory":
+        return <HermesMemoryPanel />;
+      case "skills":
+        return (
+          <UnifiedSkillsPanel
+            ref={unifiedSkillsPanelRef}
+            onOpenDiscovery={handleOpenSkillsDiscovery}
+            onInteractionBlockedChange={setSkillsManagementBusy}
+            onNavigationBlockedChange={setSkillsNavigationBusy}
+            onCheckUpdatesStateChange={setSkillsCheckUpdatesState}
+            currentApp={
+              sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
+            }
+          />
+        );
+      case "skillsDiscovery":
+        return (
+          <SkillsPage
+            ref={skillsPageRef}
+            initialApp={
+              sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
+            }
+            onSourceChange={setSkillsDiscoverySource}
+          />
+        );
+      case "mcp":
+        return (
+          <UnifiedMcpPanel
+            ref={mcpPanelRef}
+            onOpenChange={() => setCurrentView("providers")}
+            onInteractionBlockedChange={setMcpManagementBusy}
+          />
+        );
+      case "agents":
+        return <AgentsPanel onOpenChange={() => setCurrentView("providers")} />;
+      case "universal":
+        return (
+          <div className="px-6 pt-2">
+            <UniversalProviderPanel />
+          </div>
+        );
+      case "workspace":
+        return <WorkspaceFilesPanel />;
+      case "openclawEnv":
+        return <EnvPanel />;
+      case "openclawTools":
+        return <ToolsPanel />;
+      case "openclawAgents":
+        return <AgentsDefaultsPanel />;
+      default:
+        if (activeApp === "agy") {
+          return (
+            <div className="px-6">
+              <section className="surface-card relative flex items-center gap-4 overflow-hidden rounded-card border-primary/35 p-5">
+                <span
+                  className="absolute bottom-0 left-0 top-0 w-[2px] bg-primary"
+                  aria-hidden="true"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary/[0.08] via-primary/[0.02] to-transparent" />
+                <div className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-primary/30 bg-inset">
+                  <ProviderIcon
+                    icon="antigravity"
+                    name="Antigravity"
+                    size={22}
+                  />
+                </div>
+                <div className="relative z-10 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[13px] font-semibold tracking-tight text-foreground">
+                      Gemini Official
+                    </h2>
+                    <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-primary/35 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                      {t("agy.officialSubscription")}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("agy.nativeLoginDescription")}
+                  </p>
+                </div>
+              </section>
+            </div>
+          );
+        }
+        return (
+          <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div
+              ref={providerScrollContainerRef}
+              className="flex-1 overflow-y-auto overflow-x-hidden pb-12 px-1"
+            >
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeApp}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  className="space-y-4"
+                >
+                  <ProviderList
+                    providers={providers}
+                    currentProviderId={currentProviderId}
+                    appId={activeApp}
+                    isLoading={isLoading}
+                    onSwitch={
+                      activeApp === "pi"
+                        ? handleEnablePiProvider
+                        : switchProvider
+                    }
+                    onEdit={(provider) => {
+                      setEditingProvider(provider);
+                    }}
+                    onDelete={(provider) =>
+                      setConfirmAction({ provider, action: "delete" })
+                    }
+                    onRemoveFromConfig={
+                      activeApp === "opencode" ||
+                      activeApp === "openclaw" ||
+                      activeApp === "hermes" ||
+                      activeApp === "pi" ||
+                      activeApp === "mcode"
+                        ? (provider) =>
+                            setConfirmAction({ provider, action: "remove" })
+                        : undefined
+                    }
+                    onDisableOmo={
+                      activeApp === "opencode" ? handleDisableOmo : undefined
+                    }
+                    onDisableOmoSlim={
+                      activeApp === "opencode"
+                        ? handleDisableOmoSlim
+                        : undefined
+                    }
+                    onDuplicate={handleDuplicateProvider}
+                    onConfigureUsage={setUsageProvider}
+                    onOpenWebsite={handleOpenWebsite}
+                    onOpenTerminal={
+                      activeApp === "claude" ? handleOpenTerminal : undefined
+                    }
+                    onCreate={() => setIsAddOpen(true)}
+                    onSetAsDefault={
+                      activeApp === "openclaw"
+                        ? setAsDefaultModel
+                        : activeApp === "hermes"
+                          ? switchProvider
+                          : undefined
+                    }
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        );
+    }
+  };
+
+  const renderContent = () => {
+    if (currentView === "settings") {
+      return (
+        <motion.div
+          key="settings"
+          className="flex flex-1 min-h-0 flex-col"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={VIEW_TRANSITION}
+        >
+          <SettingsPage
+            open={true}
+            onOpenChange={() =>
+              setCurrentView(viewBeforeSettings || "providers")
+            }
+            onImportSuccess={handleImportSuccess}
+          />
         </motion.div>
-      </AnimatePresence>
+      );
+    }
+
+    if (currentView === "usage") {
+      return (
+        <motion.div
+          key="usage"
+          className="flex flex-1 min-h-0 flex-col"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={VIEW_TRANSITION}
+        >
+          <UsageModulePage />
+        </motion.div>
+      );
+    }
+
+    if (currentView === "sessions") {
+      return (
+        <motion.div
+          key="sessions"
+          className="flex flex-1 min-h-0 flex-col"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={VIEW_TRANSITION}
+        >
+          <SessionManagerPage appId="all" visibleApps={visibleApps} />
+        </motion.div>
+      );
+    }
+
+    const providerCount =
+      activeApp === "agy" ? 1 : Object.keys(providers).length;
+
+    // Config module: aligned two-tier header (AppSwitcher + Sub-tabs & actions)
+    return (
+      <div className="flex flex-1 min-h-0 flex-col">
+        <div className="shrink-0 border-b border-border/80 bg-gradient-to-b from-foreground/[0.018] to-transparent px-6 pt-3.5">
+          {/* Layer 1: Horizontal App Switcher */}
+          <div className="pb-3">
+            <AppSwitcher
+              activeApp={activeApp}
+              onSwitch={selectConfigApp}
+              visibleApps={visibleApps}
+              disabled={managementBusy}
+            />
+          </div>
+
+          {/* Layer 2: Aligned Sub-tabs + Contextual Actions */}
+          <div className="flex min-h-[38px] items-center justify-between gap-3">
+            {currentView === "skillsDiscovery" ? (
+              <div className="flex items-center gap-2 pb-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={managementBusy}
+                  onClick={() => setCurrentView("skills")}
+                  className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>
+                    {t("nav.backToSkills", { defaultValue: "返回 Skills" })}
+                  </span>
+                </Button>
+                <span className="text-border">/</span>
+                <span className="text-xs font-medium text-foreground">
+                  {t("skills.discover")}
+                </span>
+              </div>
+            ) : (
+              <nav
+                aria-label={t("nav.config", { defaultValue: "配置" })}
+                className="flex items-center gap-1 overflow-x-auto"
+              >
+                {configSubTabs.map((tab) => {
+                  const isActive = currentView === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      disabled={managementBusy}
+                      onClick={() => setCurrentView(tab.id)}
+                      className={cn(
+                        "relative inline-flex items-center gap-1.5 whitespace-nowrap px-3 pb-2.5 pt-1 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-60",
+                        isActive
+                          ? "text-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span>{tab.label}</span>
+                      {tab.id === "providers" && providerCount > 0 && (
+                        <span
+                          className={cn(
+                            "rounded-[5px] px-1.5 py-0.5 text-[11px] leading-none tabular-nums transition-colors",
+                            isActive
+                              ? "bg-primary/15 text-primary"
+                              : "bg-foreground/[0.06] text-muted-foreground",
+                          )}
+                        >
+                          {providerCount}
+                        </span>
+                      )}
+                      {isActive && (
+                        <motion.span
+                          layoutId="config-subtab-rail"
+                          transition={SPRING_RAIL}
+                          className="absolute bottom-0 left-1 right-1 h-[2px] rounded-t-full bg-primary shadow-[0_-1px_10px_rgba(var(--accent-rgb),0.55)]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
+            <div className="pb-1.5">{renderConfigActions()}</div>
+          </div>
+        </div>
+
+        <div className="flex flex-1 min-h-0 flex-col pt-4">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={currentView}
+              className="flex flex-1 min-h-0 flex-col"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+            >
+              {renderConfigViewContent()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
     );
   };
 
+  const primaryModules: ReadonlyArray<{
+    id: PrimaryModule;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: "config",
+      label: t("nav.config", { defaultValue: "配置" }),
+      icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
+    },
+    {
+      id: "usage",
+      label: t("nav.usage", { defaultValue: "统计" }),
+      icon: <BarChart2 className="h-3.5 w-3.5" />,
+    },
+    {
+      id: "sessions",
+      label: t("nav.sessions", { defaultValue: "会话" }),
+      icon: <History className="h-3.5 w-3.5" />,
+    },
+  ];
+
   return (
     <div
-      className="flex flex-col h-screen overflow-hidden bg-background text-foreground selection:bg-primary/30 pb-4"
+      className="flex h-screen flex-col overflow-hidden bg-background text-foreground selection:bg-primary/25"
       style={{ overflowX: "hidden", paddingTop: contentTopOffset }}
     >
       {(dragBarHeight > 0 || useAppWindowControls) && (
         <div
-          className="fixed top-0 left-0 right-0 z-[70] flex items-center justify-end px-2"
+          className="fixed top-0 left-0 right-0 z-[70] flex items-center justify-end bg-chrome/95 px-2"
           data-tauri-drag-region
           style={{ WebkitAppRegion: "drag", height: dragBarHeight } as any}
         >
@@ -1194,7 +1780,7 @@ function App() {
                 size="icon"
                 onClick={() => void handleWindowClose()}
                 title={t("header.windowClose")}
-                className="h-7 w-7 hover:bg-red-500/15 hover:text-red-500"
+                className="h-7 w-7 hover:bg-destructive/15 hover:text-destructive"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -1202,6 +1788,7 @@ function App() {
           )}
         </div>
       )}
+
       {showEnvBanner && envConflicts.length > 0 && (
         <EnvWarningBanner
           conflicts={envConflicts}
@@ -1228,7 +1815,8 @@ function App() {
       )}
 
       <header
-        className="fixed z-50 w-full transition-all duration-300 bg-background/80 backdrop-blur-md"
+        ref={headerRef}
+        className="fixed z-50 w-full border-b border-border/80 bg-chrome/90 backdrop-blur-md transition-colors duration-200"
         {...DRAG_REGION_ATTR}
         style={
           {
@@ -1239,436 +1827,154 @@ function App() {
         }
       >
         <div
-          className="flex h-full items-center justify-between gap-2 px-6"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <span
+            className={cn(
+              "header-filament-beam",
+              headerFilament?.animate && "header-filament-beam-animated",
+            )}
+            style={
+              headerFilament
+                ? {
+                    transform: `translate3d(${headerFilament.x - 110}px, 0, 0)`,
+                  }
+                : {
+                    left: "50%",
+                    transform: "translate3d(-50%, 0, 0)",
+                  }
+            }
+          />
+        </div>
+        <div
+          className="relative z-[1] grid h-full grid-cols-[1fr_auto_1fr] items-center gap-2 px-5"
           {...DRAG_REGION_ATTR}
           style={{ ...DRAG_REGION_STYLE } as any}
         >
+          {/* Left: Brand Identity */}
           <div
-            className="flex items-center gap-1"
-            style={{ WebkitAppRegion: "no-drag" } as any}
+            className="flex h-full items-center justify-start"
+            {...DRAG_REGION_ATTR}
+            style={{ ...DRAG_REGION_STYLE } as any}
           >
-            {currentView !== "providers" ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="icon"
+            <button
+              type="button"
+              disabled={managementBusy}
+              onClick={() => setCurrentView("providers")}
+              style={{ WebkitAppRegion: "no-drag" } as any}
+              className="group inline-flex items-center gap-2 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated/50 disabled:pointer-events-none"
+            >
+              <span
+                className="led-dot transition-transform duration-150 group-hover:scale-110"
+                aria-hidden="true"
+              />
+              <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                <strong className="font-semibold text-foreground">
+                  CC Switch
+                </strong>{" "}
+                Lite
+              </span>
+            </button>
+          </div>
+
+          {/* Center: 3 Equal Primary Modules (Config | Usage | Sessions) */}
+          <nav
+            aria-label="Primary modules"
+            style={{ WebkitAppRegion: "no-drag" } as any}
+            className="flex h-full items-stretch gap-2"
+          >
+            {primaryModules.map((mod) => {
+              const isActive = activePrimaryModule === mod.id;
+              return (
+                <button
+                  key={mod.id}
+                  ref={(el) => {
+                    navItemRefs.current[mod.id] = el;
+                  }}
+                  type="button"
                   disabled={managementBusy}
-                  aria-label={t("common.back")}
-                  onClick={() =>
-                    setCurrentView(
-                      currentView === "skillsDiscovery"
-                        ? "skills"
-                        : "providers",
-                    )
-                  }
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => handleSwitchPrimaryModule(mod.id)}
                   className={cn(
-                    "mr-2 rounded-lg",
-                    managementBusy && "disabled:opacity-100",
+                    "relative inline-flex items-center gap-1.5 px-4 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
+                    isActive
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                </Button>
-                <h1 className="text-lg font-semibold">
-                  {currentView === "settings" && t("settings.title")}
-                  {currentView === "prompts" &&
-                    t("prompts.title", {
-                      appName: t(`apps.${sharedFeatureApp}`),
-                    })}
-                  {currentView === "skills" && t("skills.title")}
-                  {currentView === "skillsDiscovery" && t("skills.title")}
-                  {currentView === "mcp" && t("mcp.unifiedPanel.title")}
-                  {currentView === "agents" && t("agents.title")}
-                  {currentView === "universal" &&
-                    t("universalProvider.title", {
-                      defaultValue: "统一供应商",
-                    })}
-                  {currentView === "sessions" && t("sessionManager.title")}
-                  {currentView === "workspace" && t("workspace.title")}
-                  {currentView === "openclawEnv" && t("openclaw.env.title")}
-                  {currentView === "openclawTools" && t("openclaw.tools.title")}
-                  {currentView === "openclawAgents" &&
-                    t("openclaw.agents.title")}
-                  {currentView === "hermesMemory" && t("hermes.memory.title")}
-                </h1>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-semibold">CC Switch Lite</span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setSettingsDefaultTab("general");
-                    setCurrentView("settings");
-                  }}
-                  title={t("common.settings")}
-                  className="hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <Settings className="w-4 h-4" />
-                </Button>
-                {
+                  <span
+                    className={cn(
+                      "transition-opacity",
+                      isActive ? "opacity-100" : "opacity-55",
+                    )}
+                  >
+                    {mod.icon}
+                  </span>
+                  <span>{mod.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="primary-module-rail"
+                      transition={SPRING_RAIL}
+                      className="absolute bottom-0 left-2 right-2 h-[2px] rounded-t-full bg-primary shadow-[0_-1px_12px_rgba(var(--accent-rgb),0.6)]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Pure Settings Trigger (+ Windows Borderless Close Button) */}
+          <div
+            className="flex h-full items-center justify-end"
+            {...DRAG_REGION_ATTR}
+            style={{ ...DRAG_REGION_STYLE } as any}
+          >
+            <div
+              className="flex items-center gap-1"
+              style={{ WebkitAppRegion: "no-drag" } as any}
+            >
+              <Button
+                ref={settingsButtonRef}
+                variant="ghost"
+                size="icon"
+                disabled={managementBusy}
+                onClick={toggleSettingsView}
+                aria-label={t("common.settings")}
+                aria-pressed={currentView === "settings"}
+                title={t("common.settings")}
+                className={cn(
+                  "h-7 w-7 rounded-[7px]",
+                  currentView === "settings"
+                    ? "border border-border bg-elevated text-foreground"
+                    : "text-muted-foreground hover:bg-elevated/65 hover:text-foreground",
+                )}
+              >
+                <Settings
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-200",
+                    currentView === "settings" && "rotate-45 text-primary",
+                  )}
+                />
+              </Button>
+              {isWindowsPlatform && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-0.5 h-3.5 w-px bg-border/75"
+                  />
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => {
-                      setSettingsDefaultTab("usage");
-                      setCurrentView("settings");
-                    }}
-                    title={t("usage.title", {
-                      defaultValue: "使用统计",
-                    })}
-                    className="hover:bg-black/5 dark:hover:bg-white/5"
+                    onClick={() => void handleWindowClose()}
+                    aria-label={t("header.windowClose")}
+                    title={t("header.windowClose")}
+                    className="h-7 w-7 rounded-[7px] text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
                   >
-                    <BarChart2 className="w-4 h-4" />
+                    <X className="h-3.5 w-3.5" />
                   </Button>
-                }
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 min-w-0 items-center justify-end gap-1.5">
-            {/* 弹性中段：空间不足时由 AppSwitcher 自行收纳溢出应用；
-                justify-end + overflow-hidden 只裁剪 resize 瞬间的过渡帧 */}
-            <div className="flex flex-1 min-w-0 items-center justify-end overflow-hidden py-4">
-              {currentView === "providers" && (
-                <AppSwitcher
-                  activeApp={homeApp}
-                  onSwitch={selectHomeApp}
-                  visibleApps={visibleApps}
-                />
+                </>
               )}
-            </div>
-            {/* 固定右端：主操作（添加供应商等）shrink-0，任何配置下不被挤出 */}
-            <div className="flex shrink-0 items-center py-4">
-              <div
-                className="flex shrink-0 items-center gap-1.5"
-                style={{ WebkitAppRegion: "no-drag" } as any}
-              >
-                {currentView === "prompts" && promptPrimaryAction && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={promptManagementBusy}
-                    onClick={() => promptPanelRef.current?.openAdd()}
-                    className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t(
-                      promptPrimaryAction === "template"
-                        ? "pi.prompts.newTemplate"
-                        : "prompts.add",
-                    )}
-                  </Button>
-                )}
-                {currentView === "mcp" && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={mcpManagementBusy}
-                      onClick={() => mcpPanelRef.current?.openImport()}
-                      className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                    >
-                      <Download className="w-4 h-4 mr-2" />
-                      {t("mcp.importExisting")}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={mcpManagementBusy}
-                      onClick={() => mcpPanelRef.current?.openAdd()}
-                      className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                    >
-                      <Plus className="w-4 h-4 mr-2" />
-                      {t("mcp.addMcp")}
-                    </Button>
-                  </>
-                )}
-                {currentView === "skills" && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={
-                        skillsManagementBusy ||
-                        skillsCheckUpdatesState.isChecking ||
-                        !skillsCheckUpdatesState.hasSkills
-                      }
-                      onClick={() =>
-                        unifiedSkillsPanelRef.current?.checkUpdates()
-                      }
-                      className={cn(
-                        "hover:bg-black/5 dark:hover:bg-white/5",
-                        skillsManagementBusy && "disabled:opacity-100",
-                      )}
-                    >
-                      {skillsCheckUpdatesState.isChecking ? (
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-4 h-4 mr-2" />
-                      )}
-                      {skillsCheckUpdatesState.isChecking
-                        ? t("skills.checkingUpdates")
-                        : t("skills.checkUpdates")}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={skillsManagementBusy}
-                      onClick={() =>
-                        unifiedSkillsPanelRef.current?.openRestoreFromBackup()
-                      }
-                      className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                    >
-                      <History className="w-4 h-4 mr-2" />
-                      {t("skills.restoreFromBackup.button")}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={skillsManagementBusy}
-                      onClick={() =>
-                        unifiedSkillsPanelRef.current?.openInstallFromZip()
-                      }
-                      className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                    >
-                      <FolderArchive className="w-4 h-4 mr-2" />
-                      {t("skills.installFromZip.button")}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={skillsManagementBusy}
-                      onClick={() =>
-                        unifiedSkillsPanelRef.current?.openImport()
-                      }
-                      className="relative hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                      title={
-                        hasUnmanagedSkills
-                          ? t("skills.unmanagedAvailable")
-                          : undefined
-                      }
-                    >
-                      <Download className="w-4 h-4 mr-2" />
-                      {t("skills.import")}
-                      {hasUnmanagedSkills && (
-                        <span
-                          className="absolute top-1 right-1 h-2 w-2 rounded-full bg-green-500"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={skillsManagementBusy}
-                      onClick={() =>
-                        unifiedSkillsPanelRef.current?.openDiscovery()
-                      }
-                      className="hover:bg-black/5 disabled:opacity-100 dark:hover:bg-white/5"
-                    >
-                      <Search className="w-4 h-4 mr-2" />
-                      {t("skills.discover")}
-                    </Button>
-                  </>
-                )}
-                {currentView === "skillsDiscovery" && (
-                  <>
-                    {getSkillsPageHeaderActions(skillsDiscoverySource).map(
-                      ({ key, labelKey, Icon, execute }) => (
-                        <Button
-                          key={key}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => execute(skillsPageRef.current)}
-                          className="hover:bg-black/5 dark:hover:bg-white/5"
-                        >
-                          <Icon className="w-4 h-4 mr-2" />
-                          {t(labelKey)}
-                        </Button>
-                      ),
-                    )}
-                  </>
-                )}
-                {isProviderHome && (
-                  <>
-                    <div className="flex items-center gap-1 p-1 bg-muted rounded-xl">
-                      <AnimatePresence mode="wait">
-                        <motion.div
-                          key={
-                            activeApp === "openclaw"
-                              ? "openclaw"
-                              : activeApp === "hermes"
-                                ? "hermes"
-                                : activeApp === "grokbuild"
-                                  ? "grokbuild"
-                                  : "default"
-                          }
-                          className="flex items-center gap-1"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 0.15 }}
-                        >
-                          {activeApp === "hermes" ? (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("skills")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("skills.manage")}
-                              >
-                                <Wrench className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("hermesMemory")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("hermes.memory.title")}
-                              >
-                                <Brain className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => void openHermesWebUI()}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("hermes.webui.open")}
-                              >
-                                <LayoutDashboard className="w-4 h-4" />
-                              </Button>
-                              {hasMcpSupport && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setCurrentView("mcp")}
-                                  className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                  title={t("mcp.title")}
-                                >
-                                  <McpIcon size={16} />
-                                </Button>
-                              )}
-                            </>
-                          ) : activeApp === "openclaw" ? (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("workspace")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("workspace.manage")}
-                              >
-                                <FolderOpen className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("openclawEnv")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("openclaw.env.title")}
-                              >
-                                <KeyRound className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("openclawTools")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("openclaw.tools.title")}
-                              >
-                                <Shield className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("openclawAgents")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("openclaw.agents.title")}
-                              >
-                                <Cpu className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("sessions")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("sessionManager.title")}
-                              >
-                                <History className="w-4 h-4" />
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("skills")}
-                                className={cn(
-                                  "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5",
-                                  "transition-all duration-200 ease-in-out overflow-hidden",
-                                  hasSkillsSupport
-                                    ? "opacity-100 w-8 scale-100 px-2"
-                                    : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
-                                )}
-                                title={t("skills.manage")}
-                              >
-                                <Wrench className="flex-shrink-0 w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("prompts")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("prompts.manage")}
-                              >
-                                <Book className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("sessions")}
-                                className={cn(
-                                  "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5",
-                                  "transition-all duration-200 ease-in-out overflow-hidden",
-                                  hasSessionSupport
-                                    ? "opacity-100 w-8 scale-100 px-2"
-                                    : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
-                                )}
-                                title={t("sessionManager.title")}
-                              >
-                                <History className="flex-shrink-0 w-4 h-4" />
-                              </Button>
-                              {hasMcpSupport && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setCurrentView("mcp")}
-                                  className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                  title={t("mcp.title")}
-                                >
-                                  <McpIcon size={16} />
-                                </Button>
-                              )}
-                            </>
-                          )}
-                        </motion.div>
-                      </AnimatePresence>
-                    </div>
-
-                    <Button
-                      onClick={() => setIsAddOpen(true)}
-                      size="icon"
-                      className={`ml-2 ${addActionButtonClass}`}
-                      aria-label={t("provider.addNewProvider")}
-                      title={t("provider.addNewProvider")}
-                    >
-                      <Plus className="w-5 h-5" />
-                    </Button>
-                  </>
-                )}
-              </div>
             </div>
           </div>
         </div>
@@ -1676,32 +1982,36 @@ function App() {
 
       <main
         ref={mainScrollRef}
-        className="flex-1 min-h-0 flex flex-col overflow-y-auto animate-fade-in"
+        className="flex-1 min-h-0 flex flex-col overflow-y-auto"
       >
         {isOpenClawView && openclawHealthWarnings.length > 0 && (
           <OpenClawHealthBanner warnings={openclawHealthWarnings} />
         )}
-        {renderContent()}
+        <AnimatePresence mode="wait">{renderContent()}</AnimatePresence>
       </main>
 
-      <AddProviderDialog
-        open={isAddOpen}
-        onOpenChange={setIsAddOpen}
-        appId={activeApp}
-        onSubmit={addProvider}
-      />
+      {activeApp !== "agy" && (
+        <>
+          <AddProviderDialog
+            open={isAddOpen}
+            onOpenChange={setIsAddOpen}
+            appId={activeApp}
+            onSubmit={addProvider}
+          />
 
-      <EditProviderDialog
-        open={Boolean(editingProvider)}
-        provider={effectiveEditingProvider}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEditingProvider(null);
-          }
-        }}
-        onSubmit={handleEditProvider}
-        appId={activeApp}
-      />
+          <EditProviderDialog
+            open={Boolean(editingProvider)}
+            provider={effectiveEditingProvider}
+            onOpenChange={(open) => {
+              if (!open) {
+                setEditingProvider(null);
+              }
+            }}
+            onSubmit={handleEditProvider}
+            appId={activeApp}
+          />
+        </>
+      )}
 
       {effectiveUsageProvider && (
         <UsageScriptModal

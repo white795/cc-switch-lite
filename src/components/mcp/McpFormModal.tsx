@@ -65,6 +65,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
     claude: boolean;
     codex: boolean;
     gemini: boolean;
+    agy: boolean;
     grokbuild: boolean;
     opencode: boolean;
     openclaw: boolean;
@@ -76,6 +77,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
         ...initialData.apps,
         grokbuild: initialData.apps.grokbuild ?? false,
         mcode: initialData.apps.mcode ?? false,
+        agy: initialData.apps.agy ?? false,
       };
     }
     return {
@@ -87,6 +89,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       openclaw: defaultEnabledApps.includes("openclaw"),
       hermes: defaultEnabledApps.includes("hermes"),
       mcode: defaultEnabledApps.includes("mcode"),
+      agy: defaultEnabledApps.includes("agy"),
     };
   });
 
@@ -578,6 +581,22 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                     className="text-sm text-foreground cursor-pointer select-none"
                   >
                     {t("mcp.unifiedPanel.apps.gemini")}
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="enable-agy"
+                    checked={enabledApps.agy}
+                    onCheckedChange={(checked: boolean) =>
+                      setEnabledApps({ ...enabledApps, agy: checked })
+                    }
+                  />
+                  <label
+                    htmlFor="enable-agy"
+                    className="text-sm text-foreground cursor-pointer select-none"
+                  >
+                    {t("apps.agy")}
                   </label>
                 </div>
 

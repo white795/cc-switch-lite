@@ -7,17 +7,40 @@ import React, {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-type Theme = "light" | "dark" | "system";
+export type Theme = "light" | "dark" | "system";
+export type AccentTheme = "steel" | "silver" | "amber" | "coral";
+
+export const ACCENT_THEMES: ReadonlyArray<{
+  id: AccentTheme;
+  darkHex: string;
+  lightHex: string;
+}> = [
+  { id: "steel", darkHex: "#7AA2F7", lightHex: "#2563EB" },
+  { id: "silver", darkHex: "#E4E4E7", lightHex: "#27272A" },
+  { id: "amber", darkHex: "#D8A354", lightHex: "#B46918" },
+  { id: "coral", darkHex: "#D97757", lightHex: "#B94A28" },
+];
+
+const VALID_ACCENTS = new Set<AccentTheme>([
+  "steel",
+  "silver",
+  "amber",
+  "coral",
+]);
 
 interface ThemeProviderProps {
   children: React.ReactNode;
   defaultTheme?: Theme;
   storageKey?: string;
+  defaultAccent?: AccentTheme;
+  accentStorageKey?: string;
 }
 
 interface ThemeContextValue {
   theme: Theme;
   setTheme: (theme: Theme) => void;
+  accent: AccentTheme;
+  setAccent: (accent: AccentTheme) => void;
 }
 
 const ThemeProviderContext = createContext<ThemeContextValue | undefined>(
@@ -28,8 +51,10 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "cc-switch-theme",
+  defaultAccent = "steel",
+  accentStorageKey = "cc-switch-accent",
 }: ThemeProviderProps) {
-  const getInitialTheme = () => {
+  const getInitialTheme = (): Theme => {
     if (typeof window === "undefined") {
       return defaultTheme;
     }
@@ -42,7 +67,23 @@ export function ThemeProvider({
     return defaultTheme;
   };
 
+  const getInitialAccent = (): AccentTheme => {
+    if (typeof window === "undefined") {
+      return defaultAccent;
+    }
+
+    const stored = window.localStorage.getItem(
+      accentStorageKey,
+    ) as AccentTheme | null;
+    if (stored && VALID_ACCENTS.has(stored)) {
+      return stored;
+    }
+
+    return defaultAccent;
+  };
+
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
+  const [accent, setAccentState] = useState<AccentTheme>(getInitialAccent);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -51,6 +92,15 @@ export function ThemeProvider({
 
     window.localStorage.setItem(storageKey, theme);
   }, [theme, storageKey]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    window.localStorage.setItem(accentStorageKey, accent);
+    window.document.documentElement.dataset.accent = accent;
+  }, [accent, accentStorageKey]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -113,9 +163,6 @@ export function ThemeProvider({
       }
     };
 
-    // When "system", pass "system" so Tauri uses None (follows OS theme natively).
-    // This keeps the WebView's prefers-color-scheme in sync with the real OS theme,
-    // allowing effect #3's media query listener to fire on system theme changes.
     if (theme === "system") {
       updateNativeTheme("system");
     } else {
@@ -134,8 +181,13 @@ export function ThemeProvider({
         if (nextTheme === theme) return;
         setThemeState(nextTheme);
       },
+      accent,
+      setAccent: (nextAccent: AccentTheme) => {
+        if (nextAccent === accent) return;
+        setAccentState(nextAccent);
+      },
     }),
-    [theme],
+    [theme, accent],
   );
 
   return (

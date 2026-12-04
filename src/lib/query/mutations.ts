@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { providersApi, sessionsApi, settingsApi, type AppId } from "@/lib/api";
 import type { DeleteSessionOptions } from "@/lib/api/sessions";
 import type { SwitchResult } from "@/lib/api/providers";
-import type { Provider, SessionMeta, Settings } from "@/types";
+import type { Provider, Settings } from "@/types";
+import { removeSessionsFromCache } from "./queries";
 import {
   extractErrorMessage,
   translatePiProviderMutationError,
@@ -392,16 +393,7 @@ export const useDeleteSessionMutation = () => {
       return input;
     },
     onSuccess: async (input) => {
-      queryClient.setQueryData<SessionMeta[]>(["sessions"], (current) =>
-        (current ?? []).filter(
-          (session) =>
-            !(
-              session.providerId === input.providerId &&
-              session.sessionId === input.sessionId &&
-              session.sourcePath === input.sourcePath
-            ),
-        ),
-      );
+      removeSessionsFromCache(queryClient, [input]);
       queryClient.removeQueries({
         queryKey: ["sessionMessages", input.providerId, input.sourcePath],
       });

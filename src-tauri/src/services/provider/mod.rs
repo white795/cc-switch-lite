@@ -2875,6 +2875,9 @@ impl ProviderService {
     ///    d. Write target provider config to live files
     ///    e. Sync MCP configuration
     pub fn switch(state: &AppState, app_type: AppType, id: &str) -> Result<SwitchResult, AppError> {
+        if app_type == AppType::Agy {
+            return Err(crate::agy_config::provider_unsupported());
+        }
         if app_type == AppType::Pi {
             return pi::enable(state, id);
         }
@@ -3117,6 +3120,9 @@ impl ProviderService {
         state: &AppState,
         app_type: AppType,
     ) -> Result<(), AppError> {
+        if app_type == AppType::Agy {
+            return Ok(());
+        }
         if app_type.is_additive_mode() {
             return sync_current_provider_for_app_to_live(state, &app_type);
         }
@@ -3335,7 +3341,7 @@ impl ProviderService {
             AppType::OpenCode => Self::extract_opencode_common_config(&provider.settings_config),
             AppType::OpenClaw => Self::extract_openclaw_common_config(&provider.settings_config),
             AppType::Hermes => Ok(String::new()), // Hermes doesn't use common config snippets
-            AppType::Pi | AppType::Mcode => Ok(String::new()),
+            AppType::Pi | AppType::Mcode | AppType::Agy => Ok(String::new()),
         }
     }
 
@@ -3353,7 +3359,7 @@ impl ProviderService {
             AppType::OpenCode => Self::extract_opencode_common_config(settings_config),
             AppType::OpenClaw => Self::extract_openclaw_common_config(settings_config),
             AppType::Hermes => Ok(String::new()), // Hermes doesn't use common config snippets
-            AppType::Pi | AppType::Mcode => Ok(String::new()),
+            AppType::Pi | AppType::Mcode | AppType::Agy => Ok(String::new()),
         }
     }
 
@@ -3984,6 +3990,7 @@ impl ProviderService {
     fn validate_provider_settings(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
         crate::provider_capabilities::ensure_direct_provider(app_type, provider)?;
         match app_type {
+            AppType::Agy => return Err(crate::agy_config::provider_unsupported()),
             AppType::Claude => {
                 if !provider.settings_config.is_object() {
                     return Err(AppError::localized(
@@ -4128,6 +4135,7 @@ impl ProviderService {
         app_type: &AppType,
     ) -> Result<(String, String), AppError> {
         match app_type {
+            AppType::Agy => Err(crate::agy_config::provider_unsupported()),
             AppType::Claude => {
                 let env = provider
                     .settings_config

@@ -138,6 +138,7 @@ const UnifiedMcpPanel = React.forwardRef<
       "claude-desktop": 0,
       codex: 0,
       gemini: 0,
+      agy: 0,
       grokbuild: 0,
       opencode: 0,
       openclaw: 0,
@@ -318,7 +319,7 @@ const UnifiedMcpPanel = React.forwardRef<
             </div>
           ) : (
             <TooltipProvider delayDuration={300}>
-              <div className="rounded-xl border border-border-default overflow-hidden">
+              <div className="surface-card overflow-hidden rounded-card">
                 {filteredServerEntries.map(([id, server], index) => (
                   <UnifiedMcpListItem
                     key={id}
@@ -409,16 +410,16 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
 
   return (
     <ListItemRow isLast={isLast}>
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm text-foreground truncate">
+          <span className="truncate text-[13px] font-medium text-foreground">
             {name}
           </span>
           {docsUrl && (
             <button
               type="button"
               onClick={openDocs}
-              className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              className="flex-shrink-0 text-muted-foreground/60 transition-colors hover:text-primary"
               title={t("mcp.presets.docs")}
             >
               <ExternalLink size={12} />
@@ -427,14 +428,14 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         </div>
         {description && (
           <p
-            className="text-xs text-muted-foreground truncate"
+            className="mt-0.5 truncate text-xs text-muted-foreground"
             title={description}
           >
             {description}
           </p>
         )}
         {!description && tags && tags.length > 0 && (
-          <p className="text-xs text-muted-foreground/60 truncate">
+          <p className="mt-0.5 truncate text-xs text-muted-foreground/70">
             {tags.join(", ")}
           </p>
         )}
@@ -447,7 +448,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         disabled={disabled}
       />
 
-      <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex flex-shrink-0 items-center gap-0.5 opacity-40 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <Button
           type="button"
           variant="ghost"
@@ -457,18 +458,18 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
           disabled={disabled}
           title={t("common.edit")}
         >
-          <Edit3 size={14} />
+          <Edit3 size={13} />
         </Button>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
+          className="h-7 w-7 hover:bg-destructive/12 hover:text-destructive disabled:opacity-100"
           onClick={() => onDelete(id)}
           disabled={disabled}
           title={t("common.delete")}
         >
-          <Trash2 size={14} />
+          <Trash2 size={13} />
         </Button>
       </div>
     </ListItemRow>

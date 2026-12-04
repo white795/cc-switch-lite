@@ -7,6 +7,6 @@ pub mod hermes;
 pub mod openclaw;
 pub mod opencode;
 pub mod pi;
-mod utils;
+pub(super) mod utils;
 
 pub mod mcode;

@@ -122,7 +122,7 @@ describe("HermesFormFields", () => {
     const input = screen.getByLabelText("请求间隔（秒）");
     expect(input).toHaveValue(0.5);
     expect(screen.getByText("请求间隔（秒）")).toHaveClass(
-      "text-sm",
+      "text-xs",
       "font-medium",
       "leading-none",
     );

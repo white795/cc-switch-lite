@@ -183,7 +183,7 @@ describe("RequestLogTable", () => {
       screen.getByRole("cell", { name: "0 ms / 0 ms" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("cell", { name: "1.5 s / 500 ms" }),
+      screen.getByRole("cell", { name: "1.5 s / 500 ms 20 tok/s" }),
     ).toBeInTheDocument();
     expect(screen.getByText("20 tok/s")).toBeInTheDocument();
   });

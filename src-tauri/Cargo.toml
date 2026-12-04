@@ -1,6 +1,6 @@
 [package]
 name = "cc-switch"
-version = "3.21.0"
+version = "3.22.0"
 description = "CC Switch Lite: configuration switching, session history and usage statistics"
 authors = ["Jason Young"]
 license = "MIT"

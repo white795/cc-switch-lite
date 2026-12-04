@@ -328,11 +328,11 @@ export function ProviderList({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {[0, 1, 2].map((index) => (
           <div
             key={index}
-            className="w-full border border-dashed rounded-lg h-28 border-muted-foreground/40 bg-muted/40"
+            className="h-20 w-full animate-pulse rounded-card border border-dashed border-muted-foreground/40 bg-inset/45"
           />
         ))}
       </div>
@@ -441,17 +441,17 @@ export function ProviderList({
   );
 
   return (
-    <div className="mt-4 space-y-4">
+    <div className="space-y-3">
       {piStateErrorNotice}
       {claudeDesktopStatusMessages.length > 0 && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+        <div className="rounded-card border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             {t("claudeDesktop.statusTitle", {
               defaultValue: "Claude Desktop 配置需要检查",
             })}
           </div>
-          <ul className="mt-2 space-y-1 text-xs leading-relaxed">
+          <ul className="mt-1.5 space-y-1 text-xs leading-relaxed">
             {claudeDesktopStatusMessages.map((message) => (
               <li key={message}>{message}</li>
             ))}
@@ -465,12 +465,12 @@ export function ProviderList({
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="fixed left-1/2 top-[6.5rem] z-40 w-[min(90vw,26rem)] -translate-x-1/2 sm:right-6 sm:left-auto sm:translate-x-0"
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className="fixed left-1/2 top-[6.5rem] z-40 w-[min(90vw,26rem)] -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0"
           >
-            <div className="p-4 space-y-3 border shadow-md rounded-2xl border-white/10 bg-background/95 shadow-black/20 backdrop-blur-md">
+            <div className="surface-card filament-top space-y-2.5 rounded-card bg-popover/95 p-3.5 shadow-2xl backdrop-blur-md">
               <div className="relative flex items-center gap-2">
-                <Search className="absolute w-4 h-4 -translate-y-1/2 pointer-events-none left-3 top-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   ref={searchInputRef}
                   value={searchTerm}
@@ -481,13 +481,13 @@ export function ProviderList({
                   aria-label={t("provider.searchAriaLabel", {
                     defaultValue: "Search providers",
                   })}
-                  className="pr-16 pl-9"
+                  className="pl-8 pr-16"
                 />
                 {searchTerm && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="absolute text-xs -translate-y-1/2 right-11 top-1/2"
+                    className="absolute right-10 top-1/2 h-6 -translate-y-1/2 px-2 text-xs"
                     onClick={() => setSearchTerm("")}
                   >
                     {t("common.clear", { defaultValue: "Clear" })}
@@ -502,7 +502,7 @@ export function ProviderList({
                     defaultValue: "Close provider search",
                   })}
                 >
-                  <X className="w-4 h-4" />
+                  <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -523,7 +523,7 @@ export function ProviderList({
       </AnimatePresence>
 
       {filteredProviders.length === 0 ? (
-        <div className="px-6 py-8 text-sm text-center border border-dashed rounded-lg border-border text-muted-foreground">
+        <div className="surface-card rounded-card px-6 py-8 text-center text-xs text-muted-foreground">
           {t("provider.noSearchResults", {
             defaultValue: "No providers match your search.",
           })}

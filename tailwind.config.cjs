@@ -6,6 +6,9 @@ module.exports = {
     extend: {
       colors: {
         background: "hsl(var(--background))",
+        chrome: "hsl(var(--chrome))",
+        inset: "hsl(var(--inset))",
+        elevated: "hsl(var(--elevated))",
         foreground: "hsl(var(--foreground))",
         card: {
           DEFAULT: "hsl(var(--card))",
@@ -76,28 +79,35 @@ module.exports = {
       },
       borderRadius: {
         sm: "0.375rem",
+        control: "0.5rem",
         md: "0.5rem",
-        lg: "0.75rem",
+        card: "0.625rem",
+        lg: "0.625rem",
         xl: "0.875rem",
       },
       fontFamily: {
-        // 使用与之前版本保持一致的系统字体栈
         sans: [
-          "-apple-system",
+          "var(--platform-sans-font, -apple-system)",
           "BlinkMacSystemFont",
           '"Segoe UI"',
           "Roboto",
           '"Helvetica Neue"',
           "Arial",
+          '"PingFang SC"',
+          '"Microsoft YaHei UI"',
+          '"Microsoft YaHei"',
           "sans-serif",
         ],
         mono: [
           "ui-monospace",
           "SFMono-Regular",
           '"SF Mono"',
+          '"Cascadia Mono"',
           "Consolas",
           '"Liberation Mono"',
           "Menlo",
+          '"PingFang SC"',
+          '"Microsoft YaHei UI"',
           "monospace",
         ],
       },
@@ -170,4 +180,3 @@ module.exports = {
   },
   plugins: [],
 };
-
