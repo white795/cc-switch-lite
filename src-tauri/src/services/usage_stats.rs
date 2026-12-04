@@ -80,12 +80,14 @@ pub struct DailyStats {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStats {
     pub provider_id: String,
+    pub app_type: String,
     pub provider_name: String,
     pub request_count: u64,
     pub total_tokens: u64,
     pub total_cost: String,
     pub success_rate: f32,
-    pub avg_latency_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<super::session_performance::PerformanceSummary>,
 }
 
 /// 模型统计
@@ -1287,6 +1289,25 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<ProviderStats>, AppError> {
+        self.provider_stats_with_performance(
+            start_date,
+            end_date,
+            app_type,
+            provider_name,
+            model,
+            false,
+        )
+    }
+
+    pub fn provider_stats_with_performance(
+        &self,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+        include_performance: bool,
+    ) -> Result<Vec<ProviderStats>, AppError> {
         let conn = lock_conn!(self.conn);
 
         let mut detail_conditions = vec![effective_usage_log_filter("l")];
@@ -1355,18 +1376,14 @@ impl Database {
                 SUM(request_count) as request_count,
                 SUM(total_tokens) as total_tokens,
                 SUM(total_cost) as total_cost,
-                SUM(success_count) as success_count,
-                CASE WHEN SUM(request_count) > 0
-                    THEN SUM(latency_sum) / SUM(request_count)
-                    ELSE 0 END as avg_latency
+                SUM(success_count) as success_count
             FROM (
                 SELECT l.provider_id, l.app_type,
                     {detail_pname} as provider_name,
                     COUNT(*) as request_count,
                     COALESCE(SUM({fresh_input_detail} + l.output_tokens), 0) as total_tokens,
                     COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0) as total_cost,
-                    COALESCE(SUM(CASE WHEN l.status_code >= 200 AND l.status_code < 300 THEN 1 ELSE 0 END), 0) as success_count,
-                    COALESCE(SUM(l.latency_ms), 0) as latency_sum
+                    COALESCE(SUM(CASE WHEN l.status_code >= 200 AND l.status_code < 300 THEN 1 ELSE 0 END), 0) as success_count
                 FROM proxy_request_logs l
                 LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
                 {detail_where}
@@ -1377,8 +1394,7 @@ impl Database {
                     COALESCE(SUM(r.request_count), 0),
                     COALESCE(SUM({fresh_input_rollup} + r.output_tokens), 0),
                     COALESCE(SUM(CAST(r.total_cost_usd AS REAL)), 0),
-                    COALESCE(SUM(r.success_count), 0),
-                    COALESCE(SUM(r.avg_latency_ms * r.request_count), 0)
+                    COALESCE(SUM(r.success_count), 0)
                 FROM usage_daily_rollups r
                 LEFT JOIN providers p2 ON r.provider_id = p2.id AND r.app_type = p2.app_type
                 {rollup_where}
@@ -1389,9 +1405,11 @@ impl Database {
         );
 
         let mut stmt = conn.prepare(&sql)?;
-        let mut params: Vec<Box<dyn rusqlite::ToSql>> = detail_params;
-        params.extend(rollup_params);
-        let param_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let param_refs: Vec<&dyn rusqlite::ToSql> = detail_params
+            .iter()
+            .chain(&rollup_params)
+            .map(|p| p.as_ref())
+            .collect();
         let row_mapper = |row: &rusqlite::Row| {
             let request_count: i64 = row.get(3)?;
             let success_count: i64 = row.get(6)?;
@@ -1403,12 +1421,13 @@ impl Database {
 
             Ok(ProviderStats {
                 provider_id: row.get(0)?,
+                app_type: row.get(1)?,
                 provider_name: row.get(2)?,
                 request_count: request_count as u64,
                 total_tokens: row.get::<_, i64>(4)? as u64,
                 total_cost: format!("{:.6}", row.get::<_, f64>(5)?),
                 success_rate,
-                avg_latency_ms: row.get::<_, f64>(7)? as u64,
+                performance: None,
             })
         };
 
@@ -1419,6 +1438,36 @@ impl Database {
             stats.push(row?);
         }
 
+        drop(stmt);
+        if include_performance {
+            let keys = {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT l.request_id, l.data_source, l.session_id, l.provider_id
+                     FROM proxy_request_logs l
+                     LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
+                     {detail_where}
+                     AND l.data_source IN ('agy_session', 'session_log', 'codex_session', 'pi_session')"
+                ))?;
+                let rows =
+                    stmt.query_map(rusqlite::params_from_iter(detail_params.iter()), |row| {
+                        Ok(super::session_performance::RequestRef {
+                            id: row.get(0)?,
+                            source: row.get(1)?,
+                            session: row.get(2)?,
+                            provider_id: row.get(3)?,
+                            model: String::new(),
+                            service_tier: None,
+                        })
+                    })?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            drop(conn);
+            let mut summaries = super::session_performance::provider_summaries(&keys);
+            for stat in &mut stats {
+                stat.performance =
+                    summaries.remove(&(stat.provider_id.clone(), stat.app_type.clone()));
+            }
+        }
         Ok(stats)
     }
 
@@ -1610,7 +1659,7 @@ impl Database {
         if include_performance {
             let keys = {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT l.request_id, l.data_source, l.session_id, {detail_model}, {detail_tier}
+                    "SELECT l.request_id, l.data_source, l.session_id, {detail_model}, {detail_tier}, l.provider_id
                      FROM proxy_request_logs l {detail_join} {detail_where}
                      AND l.data_source IN ('agy_session', 'session_log', 'codex_session', 'pi_session')"
                 ))?;
@@ -1622,6 +1671,7 @@ impl Database {
                             session: row.get(2)?,
                             model: row.get(3)?,
                             service_tier: row.get(4)?,
+                            provider_id: row.get(5)?,
                         })
                     })?;
                 rows.collect::<Result<Vec<_>, _>>()?
@@ -4098,6 +4148,231 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
+    fn provider_performance_uses_native_samples_and_respects_scope() -> Result<(), AppError> {
+        use serde_json::json;
+        use std::io::Write;
+
+        let temp = tempfile::tempdir().unwrap();
+        struct RestoreHome(Option<std::ffi::OsString>);
+        impl Drop for RestoreHome {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var("CC_SWITCH_TEST_HOME", value),
+                    None => std::env::remove_var("CC_SWITCH_TEST_HOME"),
+                }
+                crate::settings::reload_settings().unwrap();
+            }
+        }
+        let _restore = RestoreHome(std::env::var_os("CC_SWITCH_TEST_HOME"));
+        std::env::set_var("CC_SWITCH_TEST_HOME", temp.path());
+        crate::settings::reload_settings()?;
+
+        let claude_dir = temp.path().join(".claude/projects/project");
+        std::fs::create_dir_all(&claude_dir).unwrap();
+        let mut claude = std::fs::File::create(claude_dir.join("session.jsonl")).unwrap();
+        for (id, model, first, end, output) in [
+            ("a", "m1", 1, 2, 10),
+            ("b", "m2", 3, 6, 120),
+            ("c", "m1", 5, 10, 50),
+        ] {
+            writeln!(
+                claude,
+                "{}",
+                json!({"type":"api-request","id":id,"timestamp":"2026-12-01T00:00:00Z"})
+            )
+            .unwrap();
+            for (second, finished) in [(first, false), (end, true)] {
+                writeln!(claude, "{}", json!({
+                    "type":"assistant", "requestRef":id,
+                    "timestamp":format!("2026-12-01T00:00:{second:02}Z"),
+                    "message":{"id":if id == "a" && finished {"a-copy"} else {id}, "model":model,
+                        "content":[{"type":"text","text":"reply"}],
+                        "stop_reason":finished.then_some("end_turn"), "usage":{"output_tokens":output}}
+                })).unwrap();
+            }
+        }
+        drop(claude);
+
+        let codex_dir = temp.path().join(".codex/sessions");
+        std::fs::create_dir_all(&codex_dir).unwrap();
+        let thread = "00000000-0000-4000-8000-000000000222";
+        let mut codex =
+            std::fs::File::create(codex_dir.join(format!("rollout-{thread}.jsonl"))).unwrap();
+        let mut emit = |kind: &str, payload| {
+            writeln!(codex, "{}", json!({"type":kind,"payload":payload})).unwrap();
+        };
+        emit("session_meta", json!({"id":thread}));
+        emit("event_msg", json!({"type":"task_started","turn_id":"turn"}));
+        emit("turn_context", json!({"turn_id":"turn","model":"m1"}));
+        for (id, start, end, tokens, tier) in [
+            ("one", 1000, 3000, 20, "priority"),
+            ("two", 4000, 10000, 60, "default"),
+        ] {
+            emit(
+                "event_msg",
+                json!({"type":"thread_settings_applied","thread_id":thread,"thread_settings":{"service_tier":tier}}),
+            );
+            emit(
+                "event_msg",
+                json!({"type":"item_completed","thread_id":thread,"turn_id":"turn","started_at_ms":start,"completed_at_ms":end,"content_token_count":tokens,"item":{"id":id,"type":"AgentMessage"}}),
+            );
+            emit(
+                "token_usage_record",
+                json!({"thread_id":thread,"turn_id":"turn","response_id":id,"usage":{"input_tokens":10,"output_tokens":tokens}}),
+            );
+            emit(
+                "event_msg",
+                json!({"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"output_tokens":tokens}}}),
+            );
+        }
+        emit(
+            "event_msg",
+            json!({"type":"task_complete","turn_id":"turn","duration_ms":15000,"time_to_first_token_ms":5000}),
+        );
+        drop(codex);
+
+        let db = Database::memory()?;
+        {
+            let conn = lock_conn!(db.conn);
+            for (id, provider, model, created) in [
+                ("a", "p1", "m1", 1000),
+                ("a-copy", "p1", "m1", 1001),
+                ("b", "p1", "m2", 2000),
+                ("c", "p2", "m1", 4000),
+                ("missing", "p1", "m1", 3000),
+                ("missing-only", "p3", "m1", 3000),
+            ] {
+                insert_usage_log(
+                    &conn,
+                    &format!("session:{id}"),
+                    "claude",
+                    provider,
+                    model,
+                    "session_log",
+                    created,
+                    100,
+                    10,
+                    0,
+                    0,
+                    200,
+                    "0.01",
+                )?;
+            }
+            for i in 1..=2 {
+                insert_usage_log(
+                    &conn,
+                    &format!("codex_session:thread-v1:{thread}:{i}"),
+                    "codex",
+                    "p1",
+                    "m1",
+                    "codex_session",
+                    i * 1000,
+                    100,
+                    10,
+                    0,
+                    0,
+                    200,
+                    "0.01",
+                )?;
+            }
+            conn.execute("UPDATE proxy_request_logs SET latency_ms = 0", [])?;
+            conn.execute(
+                "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model,
+                    request_count, input_tokens, output_tokens, total_cost_usd, avg_latency_ms)
+                 VALUES ('2020-01-01', 'claude', 'p1', 'm1', 100, 1000, 200, '2', 0)",
+                [],
+            )?;
+        }
+
+        let before = db.get_provider_stats(None, None, None, None, None)?;
+        assert!(before.iter().all(|stat| stat.performance.is_none()));
+        let mut stats = db.provider_stats_with_performance(None, None, None, None, None, true)?;
+        let claude = stats
+            .iter()
+            .find(|s| s.provider_id == "p1" && s.app_type == "claude")
+            .unwrap();
+        assert_eq!(claude.request_count, 104);
+        let timing = claude.performance.as_ref().unwrap();
+        assert_eq!(timing.first_samples, 2);
+        assert_eq!(timing.median_first_ms, Some(2000.0));
+        assert_eq!(timing.speed_samples, 2);
+        assert_eq!(timing.tokens_per_second, Some(16.25));
+        let codex = stats
+            .iter()
+            .find(|s| s.app_type == "codex")
+            .unwrap()
+            .performance
+            .as_ref()
+            .unwrap();
+        assert_eq!(codex.first_samples, 1);
+        assert_eq!(codex.median_first_ms, Some(5000.0));
+        assert_eq!(codex.speed_samples, 1);
+        assert_eq!(codex.tokens_per_second, Some(10.0));
+        let other = stats
+            .iter()
+            .find(|s| s.provider_id == "p2")
+            .unwrap()
+            .performance
+            .as_ref()
+            .unwrap();
+        assert_eq!(other.median_first_ms, Some(5000.0));
+        assert_eq!(other.tokens_per_second, Some(5.0));
+        assert!(stats
+            .iter()
+            .find(|s| s.provider_id == "p3")
+            .unwrap()
+            .performance
+            .is_none());
+        for stat in &mut stats {
+            stat.performance = None;
+        }
+        assert_eq!(
+            serde_json::to_value(before).unwrap(),
+            serde_json::to_value(stats).unwrap()
+        );
+
+        let scoped = db.provider_stats_with_performance(
+            Some(0),
+            Some(1500),
+            None,
+            Some("p1"),
+            Some("m1"),
+            true,
+        )?;
+        let claude = scoped
+            .iter()
+            .find(|s| s.app_type == "claude")
+            .unwrap()
+            .performance
+            .as_ref()
+            .unwrap();
+        assert_eq!(claude.first_samples, 1);
+        assert_eq!(claude.median_first_ms, Some(1000.0));
+        assert_eq!(claude.tokens_per_second, Some(5.0));
+        assert!(scoped
+            .iter()
+            .find(|s| s.app_type == "codex")
+            .unwrap()
+            .performance
+            .is_none());
+        let model = db.provider_stats_with_performance(
+            None,
+            None,
+            Some("claude"),
+            Some("p1"),
+            Some("m2"),
+            true,
+        )?;
+        assert_eq!(model.len(), 1);
+        assert_eq!(
+            model[0].performance.as_ref().unwrap().median_first_ms,
+            Some(3000.0)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_get_provider_stats_excludes_partial_rollup_boundary_days() -> Result<(), AppError> {
         let db = Database::memory()?;
         let start = local_ts(2024, 2, 1, 12, 0, 0);
@@ -4171,6 +4446,18 @@ mod tests {
         }
 
         let stats = db.get_provider_stats(Some(start), Some(end), Some("claude"), None, None)?;
+        let with_performance = db.provider_stats_with_performance(
+            Some(start),
+            Some(end),
+            Some("claude"),
+            None,
+            None,
+            true,
+        )?;
+        assert_eq!(
+            serde_json::to_value(&stats).unwrap(),
+            serde_json::to_value(with_performance).unwrap()
+        );
         assert_eq!(stats.len(), 1);
         assert_eq!(stats[0].provider_id, "p-rollup");
         assert_eq!(stats[0].request_count, 8);

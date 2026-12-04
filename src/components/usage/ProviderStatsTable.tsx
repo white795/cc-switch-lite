@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table";
 import { useProviderStats } from "@/lib/query/usage";
 import { fmtUsd } from "./format";
+import { SummaryValues } from "./PerformanceCells";
 import type { UsageRangeSelection } from "@/types/usage";
 
 interface ProviderStatsTableProps {
@@ -33,6 +34,7 @@ export function ProviderStatsTable({
     range,
     { appType, providerName, model },
     {
+      includePerformance: true,
       refetchInterval: refreshIntervalMs > 0 ? refreshIntervalMs : false,
     },
   );
@@ -82,7 +84,7 @@ export function ProviderStatsTable({
               {t("usage.successRate", "成功率")}
             </TableHead>
             <TableHead className="text-right">
-              {t("usage.avgLatency", "平均延迟")}
+              {t("usage.performance")}
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -98,7 +100,7 @@ export function ProviderStatsTable({
             </TableRow>
           ) : (
             stats?.map((stat) => (
-              <TableRow key={stat.providerId}>
+              <TableRow key={`${stat.appType}:${stat.providerId}`}>
                 <TableCell className="text-xs font-medium text-foreground">
                   {stat.providerName}
                 </TableCell>
@@ -123,7 +125,11 @@ export function ProviderStatsTable({
                   </span>
                 </TableCell>
                 <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
-                  {stat.avgLatencyMs}ms
+                  {stat.performance ? (
+                    <SummaryValues value={stat.performance} />
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
               </TableRow>
             ))

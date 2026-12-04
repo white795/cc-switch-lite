@@ -403,6 +403,7 @@ pub(super) struct RequestRef {
     pub id: String,
     pub source: String,
     pub session: Option<String>,
+    pub provider_id: String,
     pub model: String,
     pub service_tier: Option<CodexServiceTier>,
 }
@@ -536,6 +537,7 @@ pub fn enrich_logs(logs: &mut [super::usage_stats::RequestLogDetail]) {
                 id: log.request_id.clone(),
                 source: log.data_source.clone()?,
                 session: log.session_id.clone(),
+                provider_id: log.provider_id.clone(),
                 model: String::new(),
                 service_tier: log.service_tier,
             })
@@ -580,6 +582,39 @@ pub(super) fn model_summaries(keys: &[RequestRef]) -> Vec<PerformanceSummary> {
     groups
         .into_iter()
         .map(|((app, model, tier), sum)| sum.finish(app, model, tier))
+        .collect()
+}
+
+pub(super) fn provider_summaries(
+    keys: &[RequestRef],
+) -> BTreeMap<(String, String), PerformanceSummary> {
+    let mut groups = BTreeMap::<(String, String), Totals>::new();
+    let mut seen = HashSet::new();
+    visit_requests(keys, |key, app, sample, _, _| {
+        let Some(sample) = sample else {
+            return;
+        };
+        // Count Codex turns once, at their final billed request, as in model stats.
+        // Exclude mixed-model turns so a model filter cannot include another model's timing.
+        if app == "codex"
+            && (sample.last_request.as_deref() != Some(&key.id) || sample.model == "mixed")
+        {
+            return;
+        }
+        if seen.insert((app.to_owned(), sample.id.clone())) {
+            groups
+                .entry((key.provider_id.clone(), app.into()))
+                .or_default()
+                .push(&sample.timing, app);
+        }
+    });
+    groups
+        .into_iter()
+        .filter(|(_, sum)| !sum.first.is_empty() || sum.speeds > 0)
+        .map(|((provider, app), sum)| {
+            let summary = sum.finish(app.clone(), String::new(), None);
+            ((provider, app), summary)
+        })
         .collect()
 }
 
