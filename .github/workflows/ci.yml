@@ -154,7 +154,7 @@ jobs:
         if: inputs.build_packages && runner.os == 'macOS'
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: pnpm tauri build --target aarch64-apple-darwin --bundles dmg -- --locked
+        run: pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg -- --locked
 
       - name: Check and collect macOS DMG
         if: inputs.build_packages && runner.os == 'macOS'
