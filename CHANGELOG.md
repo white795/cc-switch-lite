@@ -5,6 +5,17 @@ Changes to CC Switch Lite are recorded here. Entries for 3.20.4 and earlier are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.22.1] - 2026-12-04
+
+### Fixed
+
+- Retain the macOS app bundle alongside the DMG so packaging signature verification can inspect the generated application.
+- Reduce Pi provider header-test setup overhead while preserving request-header and API-key authentication isolation assertions.
+
+### Removed
+
+- Automatic PR labeling workflow and its associated path rules.
+
 ## [3.22.0] - 2026-12-04
 
 ### Added
