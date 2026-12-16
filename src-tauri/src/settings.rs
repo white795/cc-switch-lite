@@ -786,32 +786,34 @@ pub fn get_settings_for_frontend() -> AppSettings {
     settings
 }
 
-pub fn update_settings(mut new_settings: AppSettings) -> Result<(), AppError> {
-    new_settings.normalize_paths();
-    save_settings_file(&new_settings)?;
+pub fn update_settings(new_settings: AppSettings) -> Result<(), AppError> {
+    replace_settings_with(|_| new_settings).map(drop)
+}
 
+/// 在同一写锁内读取、合并和保存设置。成功后返回被替换的快照，供调用方回滚。
+pub(crate) fn replace_settings_with(
+    build: impl FnOnce(&AppSettings) -> AppSettings,
+) -> Result<AppSettings, AppError> {
     let mut guard = settings_store().write().unwrap_or_else(|e| {
         log::warn!("设置锁已毒化，使用恢复值: {e}");
         e.into_inner()
     });
-    *guard = new_settings;
-    Ok(())
+    let mut next = build(&guard);
+    next.normalize_paths();
+    save_settings_file(&next)?;
+    Ok(std::mem::replace(&mut *guard, next))
 }
 
 fn mutate_settings<F>(mutator: F) -> Result<(), AppError>
 where
     F: FnOnce(&mut AppSettings),
 {
-    let mut guard = settings_store().write().unwrap_or_else(|e| {
-        log::warn!("设置锁已毒化，使用恢复值: {e}");
-        e.into_inner()
-    });
-    let mut next = guard.clone();
-    mutator(&mut next);
-    next.normalize_paths();
-    save_settings_file(&next)?;
-    *guard = next;
-    Ok(())
+    replace_settings_with(|current| {
+        let mut next = current.clone();
+        mutator(&mut next);
+        next
+    })
+    .map(drop)
 }
 
 pub fn is_codex_third_party_history_provider_bucket_migrated() -> bool {
