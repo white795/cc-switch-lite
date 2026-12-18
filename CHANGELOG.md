@@ -5,6 +5,25 @@ Changes to CC Switch Lite are recorded here. Entries for 3.20.4 and earlier are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.23.0] - 2026-12-18
+
+### Added
+
+- Sync Codex Fast multipliers on demand in **Usage → Cost Pricing**. The app keeps the last successful catalog for offline use and honors local `codexFastMultipliers` overrides in `model-pricing.json` ([#6](https://github.com/white795/cc-switch-lite/pull/6)).
+
+### Fixed
+
+- Keep the provider selected from the system tray when a settings window saves an older copy of the configuration ([#4](https://github.com/white795/cc-switch-lite/pull/4)).
+- Include GPT-6.3 Astra base prices and its default ×2 Fast multiplier. Rate changes update existing Fast cost estimates without changing token counts or standard costs ([#6](https://github.com/white795/cc-switch-lite/pull/6)).
+
+### Upgrade notes
+
+- The local database upgrades to schema 22 to keep the applied rates with usage history. Back up your configuration directory before upgrading. Use the pre-upgrade backup if you return to an older version.
+
+### Removed
+
+- The scheduled workflow that closed inactive issues.
+
 ## [3.22.1] - 2026-12-04
 
 ### Fixed
