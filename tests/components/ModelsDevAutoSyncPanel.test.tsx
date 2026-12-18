@@ -6,12 +6,14 @@ const {
   getModelsDevSyncConfig,
   saveModelsDevSyncConfig,
   getModelPricing,
+  syncCodexFastRates,
   openAppConfigFolder,
   syncModelsDevPricing,
 } = vi.hoisted(() => ({
   getModelsDevSyncConfig: vi.fn(),
   saveModelsDevSyncConfig: vi.fn(),
   getModelPricing: vi.fn(),
+  syncCodexFastRates: vi.fn(),
   openAppConfigFolder: vi.fn(),
   syncModelsDevPricing: vi.fn(),
 }));
@@ -33,6 +35,7 @@ vi.mock("@/lib/api/usage", () => ({
     getModelsDevSyncConfig,
     saveModelsDevSyncConfig,
     getModelPricing,
+    syncCodexFastRates,
   },
 }));
 
@@ -45,10 +48,12 @@ vi.mock("@/lib/modelsDevAutoSync", () => ({
   syncModelsDevPricing,
 }));
 
+import { toast } from "sonner";
 import { ModelsDevAutoSyncPanel } from "@/components/usage/ModelsDevAutoSyncPanel";
 
 const state = {
   configPath: "C:/Users/test/.cc-switch/model-pricing.json",
+  codexFastRevision: 1,
   config: {
     autoSyncEnabled: false,
     includeCommonModels: true,
@@ -123,6 +128,40 @@ describe("ModelsDevAutoSyncPanel", () => {
     expect(screen.getByText(state.configPath)).toBeInTheDocument();
     expect(screen.getByRole("switch")).not.toBeChecked();
     expect(saveModelsDevSyncConfig).not.toHaveBeenCalled();
+  });
+
+  it("syncs Fast rates only when requested, independent of models.dev", async () => {
+    syncCodexFastRates.mockResolvedValue({ revision: 2, updated: 3 });
+    renderPanel();
+    const button = await screen.findByRole("button", {
+      name: "usage.codexFastRates.sync",
+    });
+    expect(syncCodexFastRates).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "usage.codexFastRates.success",
+      ),
+    );
+    expect(syncCodexFastRates).toHaveBeenCalledTimes(1);
+    expect(getModelsDevSyncConfig).toHaveBeenCalledTimes(2);
+    expect(syncModelsDevPricing).not.toHaveBeenCalled();
+    expect(saveModelsDevSyncConfig).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch")).not.toBeChecked();
+  });
+
+  it("keeps the current rates available after a failed download", async () => {
+    syncCodexFastRates.mockRejectedValueOnce(new Error("offline"));
+    renderPanel();
+    const button = await screen.findByRole("button", {
+      name: "usage.codexFastRates.sync",
+    });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("usage.codexFastRates.failure"),
+    );
+    expect(getModelsDevSyncConfig).toHaveBeenCalledTimes(1);
+    expect(button).toBeEnabled();
   });
 
   it("persists disabling without showing the overwrite warning", async () => {

@@ -1475,6 +1475,7 @@ pub fn run() {
             commands::update_model_pricing,
             commands::update_model_pricing_batch,
             commands::delete_model_pricing,
+            commands::sync_codex_fast_rates,
             commands::get_models_dev_sync_config,
             commands::save_models_dev_sync_config,
             commands::record_models_dev_sync_result,

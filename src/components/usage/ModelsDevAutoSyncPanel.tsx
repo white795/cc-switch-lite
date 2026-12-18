@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Check,
@@ -477,6 +477,20 @@ export function ModelsDevAutoSyncPanel() {
     }
   };
 
+  const fastSync = useMutation({
+    mutationFn: usageApi.syncCodexFastRates,
+    onSuccess: async ({ revision, updated }) => {
+      await Promise.all([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: usageKeys.all }),
+      ]);
+      toast.success(t("usage.codexFastRates.success", { revision, updated }));
+    },
+    onError: (error) => {
+      toast.error(t("usage.codexFastRates.failure", { error: String(error) }));
+    },
+  });
+
   const reloadLocalFile = async () => {
     setIsReloading(true);
     try {
@@ -641,6 +655,31 @@ export function ModelsDevAutoSyncPanel() {
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             )}
             {t("usage.modelsDevAutoSync.syncNow")}
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3">
+          <div className="min-w-48 flex-1">
+            <h5 className="text-sm font-medium">
+              {t("usage.codexFastRates.title", {
+                revision: data.codexFastRevision,
+              })}
+            </h5>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t("usage.codexFastRates.description")}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => fastSync.mutate()}
+            disabled={fastSync.isPending || isReloading}
+          >
+            {fastSync.isPending ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            {t("usage.codexFastRates.sync")}
           </Button>
         </div>
       </div>

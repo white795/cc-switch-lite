@@ -5,16 +5,19 @@ export function ServiceTierBadge({
   model,
   tier,
   multiplier,
+  verified,
 }: {
   model: string;
   tier?: CodexServiceTier;
   multiplier?: string;
+  verified?: boolean;
 }) {
   const { t } = useTranslation();
   if (model === "codex-auto-review") return null;
 
   const mode = tier === "priority" ? "fast" : "standard";
-  const fastMultiplier = Number(multiplier) > 1 ? multiplier : undefined;
+  const fastMultiplier =
+    (verified ?? Number(multiplier) > 1) ? multiplier : undefined;
 
   return (
     <span

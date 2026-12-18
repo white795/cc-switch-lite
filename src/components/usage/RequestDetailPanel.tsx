@@ -119,6 +119,7 @@ export function RequestDetailPanel({
                       model={request.model}
                       tier={request.serviceTier}
                       multiplier={request.costMultiplier}
+                      verified={request.fastRateKnown}
                     />
                   )}
                 </dd>

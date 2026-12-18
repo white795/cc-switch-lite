@@ -35,6 +35,16 @@ Windows 解压到固定的应用目录后运行 `cc-switch.exe`。保留同目�
 
 智能体原生配置目录可在设置中指定，包括 Windows 下访问 WSL 的路径。用量与计时依赖原生会话日志：缺少计时、明细已转为日汇总或源文件已删除时，性能有效样本数可以少于请求数，不能把缺失值当作零。
 
+### 更新 Codex Fast 倍率
+
+在 **统计 → 成本定价** 中点击 **从 GitHub 同步倍率**。客户端只在点击时请求本仓库的[倍率表](src-tauri/codex-fast-rates.json)。成功后立即重新估算已有 Codex Fast 明细和日汇总，不改变 Token 数和普通模式费用。断网或校验失败时沿用上次成功的版本，首次离线使用内置表。模型单价仍由定价列表和 models.dev 管理。
+
+若套餐有特殊计费规则，可在页面列出的 `model-pricing.json` 顶层添加或修改 `"codexFastMultipliers": { "gpt-6.3-astra": 1 }`，保留其余字段，再点 **重新加载文件**。本地值优先，删除对应项并重新加载即可恢复。覆盖会影响该模型全部已记录的 Fast 会话，不区分账号或日期。
+
+[OpenAI 的套餐说明](https://learn.chatgpt.com/zh-Hans/docs/pricing?codex-pricing-speed=fast)列出 GPT-6.3 Astra 常规 Fast 倍率为 ×2。上面的 ×1 示例适用于截至 2026 年 12 月 31 日按标准费率计费的 ChatGPT Business 用户。费用是估算值，应用目前仅使用一档基础单价。
+
+维护倍率时，修改 [`src-tauri/codex-fast-rates.json`](src-tauri/codex-fast-rates.json) 的 `multipliers`，递增 `revision`，保留 `version: 1` 和原有键，提交 PR 到 `lite`。模型 ID 用小写，精确匹配优先于末尾的 `-*`。倍率范围为 1 到 10，最多三位小数。合并后，已支持同步的客户端可直接获取新表，无需发布安装包。
+
 ## 开发与本地构建
 
 使用 Node.js 22、`package.json` 固定的 pnpm 版本和 `rust-toolchain.toml` 指定的 Rust 工具链，并安装当前平台的 Tauri 2 构建环境。

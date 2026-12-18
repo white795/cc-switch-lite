@@ -108,6 +108,7 @@ export function ModelStatsTable({
                         model={stat.model}
                         tier={stat.serviceTier}
                         multiplier={stat.costMultiplier}
+                        verified={stat.costMultiplier != null}
                       />
                     )}
                   </div>

@@ -1895,6 +1895,13 @@
     "modelsDevNoResults": "一致するモデルがありません",
     "modelsDevTruncated": "{{total}} 件中、先頭 {{shown}} 件のみ表示しています。検索条件を絞り込んでください",
     "modelsDevDefaultHint": "最新リリース順に {{shown}} 件を表示しています（全 {{total}} 件）。キーワード入力で全件検索できます",
+    "codexFastRates": {
+      "title": "Codex Fast の倍率 · 第 {{revision}} 版",
+      "description": "手動同期で既存の Fast 料金を再計算します。料金ファイルの codexFastMultipliers が GitHub の設定より優先されます。",
+      "sync": "GitHub から倍率を同期",
+      "success": "第 {{revision}} 版を適用し、{{updated}} 件の料金を更新しました。",
+      "failure": "同期に失敗したため、以前の倍率を維持します。{{error}}"
+    },
     "modelsDevAutoSync": {
       "title": "models.dev 料金の自動同期",
       "description": "有効にすると、CC Switch の起動時に選択したモデルの最新料金を定期的に取得し、ローカル料金ファイルに保存します。",

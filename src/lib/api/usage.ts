@@ -174,6 +174,13 @@ export const usageApi = {
     return invoke("update_model_pricing_batch", { entries });
   },
 
+  syncCodexFastRates: async (): Promise<{
+    revision: number;
+    updated: number;
+  }> => {
+    return invoke("sync_codex_fast_rates");
+  },
+
   getModelsDevSyncConfig: async (): Promise<ModelsDevSyncState> => {
     return invoke("get_models_dev_sync_config");
   },

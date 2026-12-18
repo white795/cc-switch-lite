@@ -35,6 +35,16 @@ The application retains the existing CC Switch configuration/database location, 
 
 Native agent configuration directories can be selected in Settings, including Windows access to WSL paths. Usage and timing depend on the records available in those native session logs; timing samples may cover fewer requests than token/cost totals, particularly after detailed records have been rolled up or source files removed.
 
+### Updating Codex Fast multipliers
+
+In **Usage → Cost Pricing**, click **Sync multipliers from GitHub**. Only this action fetches the [catalog](src-tauri/codex-fast-rates.json). A successful update recalculates Codex Fast details and daily totals without changing token counts or standard costs. Offline or invalid responses leave the last successful revision in place. The bundled catalog works on first launch. Base prices remain separate in the pricing list and models.dev.
+
+To override a rate, add or edit the top-level field `"codexFastMultipliers": { "gpt-6.3-astra": 1 }` in the displayed `model-pricing.json`, keeping the other fields intact. Click **Reload file**. Local values take precedence across all accounts and dates. Remove the entry and reload to restore the catalog rate.
+
+[OpenAI's plan documentation](https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast) lists GPT-6.3 Astra Fast at ×2. The ×1 example applies to ChatGPT Business plans billed at the standard rate through December 31, 2026. Cost estimates use a single base price tier.
+
+To publish rates, edit `multipliers` in [`src-tauri/codex-fast-rates.json`](src-tauri/codex-fast-rates.json), increment `revision`, keep `version: 1` and the existing keys, and open a PR against `lite`. Use lowercase model IDs. Exact matches take precedence over trailing `-*` patterns. Rates accept up to three decimal places from 1 to 10. Once merged, compatible clients can fetch the update without a new release.
+
 ## Development and local builds
 
 Use Node.js 22, the pnpm version pinned in `package.json`, and the Rust toolchain in `rust-toolchain.toml`, with the platform prerequisites for Tauri 2.

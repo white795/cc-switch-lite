@@ -1895,6 +1895,13 @@
     "modelsDevNoResults": "No matching models",
     "modelsDevTruncated": "Showing first {{shown}} of {{total}} results — refine your search",
     "modelsDevDefaultHint": "Showing the {{shown}} most recently released models (of {{total}}) — type to search all",
+    "codexFastRates": {
+      "title": "Codex Fast multipliers · Revision {{revision}}",
+      "description": "Manual sync recalculates existing Fast costs. The codexFastMultipliers field in your pricing file takes precedence over GitHub.",
+      "sync": "Sync multipliers from GitHub",
+      "success": "Applied revision {{revision}}. Updated {{updated}} cost records.",
+      "failure": "Sync failed. Kept previous multipliers. {{error}}"
+    },
     "modelsDevAutoSync": {
       "title": "Automatic models.dev pricing sync",
       "description": "When enabled, periodically fetch selected prices when CC Switch launches and keep them in your local pricing file.",

@@ -247,6 +247,8 @@ impl Database {
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
+        Self::create_codex_fast_rates_table(conn)?;
+
         // 12. Stream Check Logs 表
         conn.execute("CREATE TABLE IF NOT EXISTS stream_check_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, provider_id TEXT NOT NULL, provider_name TEXT NOT NULL,
@@ -583,6 +585,10 @@ impl Database {
                             }
                         }
                         Self::set_user_version(conn, 21)?;
+                    }
+                    21 => {
+                        Self::create_codex_fast_rates_table(conn)?;
+                        Self::set_user_version(conn, 22)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -1848,6 +1854,9 @@ impl Database {
                 "0.30",
                 "3.75",
             ),
+            // Standard, short context. Fast is applied separately to Codex session totals.
+            // https://developers.openai.com/api/docs/pricing
+            ("gpt-6.3-astra", "GPT-6.3 Astra", "8", "40", "0.4", "10"),
             // GPT-6 系列（Astra，2026-09-04 发布，1.05M 窗口）
             // 官方价页 + 模型页 + models.dev 三源一致：10/50，cache read 1，cache write 1.25× 输入 = 12.50。
             // >272K 长上下文档（20/75/2/25）本表无法表达，与 gpt-5.5 同样忽略。
@@ -3522,6 +3531,17 @@ impl Database {
         Ok(())
     }
 
+    // Local to the usage rows. Keep the applied rate snapshot and costs in one transaction.
+    fn create_codex_fast_rates_table(conn: &Connection) -> Result<(), AppError> {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS codex_fast_rates (
+                id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL
+            )",
+            [],
+        )?;
+        Ok(())
+    }
+
     /// 确保模型定价表具备默认数据
     pub fn ensure_model_pricing_seeded(&self) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
@@ -3989,6 +4009,16 @@ mod tests {
     }
 
     #[test]
+    fn migrate_v21_adds_local_fast_rates_cache() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        Database::set_user_version(&conn, 21)?;
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        assert!(Database::table_exists(&conn, "codex_fast_rates")?);
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        Ok(())
+    }
+
+    #[test]
     fn agy_migration_preserves_usage_and_existing_app_flags() -> Result<(), AppError> {
         let db = Database::memory()?;
         let conn = lock_conn!(db.conn);
@@ -4005,7 +4035,7 @@ mod tests {
         )?;
         Database::set_user_version(&conn, 20)?;
         Database::apply_schema_migrations_on_conn(&conn)?;
-        assert_eq!(Database::get_user_version(&conn)?, 21);
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
         let mcp: (bool, bool) = conn.query_row(
             "SELECT enabled_gemini, enabled_agy FROM mcp_servers WHERE id='m'",
             [],
