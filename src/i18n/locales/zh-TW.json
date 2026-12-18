@@ -1896,6 +1896,13 @@
     "modelsDevNoResults": "沒有符合的模型",
     "modelsDevTruncated": "僅顯示前 {{shown}} 條，共 {{total}} 條結果，請縮小搜尋範圍",
     "modelsDevDefaultHint": "預設展示最新發布的 {{shown}} 個模型（共 {{total}} 個），輸入關鍵字可全量搜尋",
+    "codexFastRates": {
+      "title": "Codex Fast 倍率 · 第 {{revision}} 版",
+      "description": "手動同步會重新估算現有 Fast 費用。定價檔案中的 codexFastMultipliers 優先於 GitHub 規則。",
+      "sync": "從 GitHub 同步倍率",
+      "success": "已套用第 {{revision}} 版倍率，更新了 {{updated}} 筆費用記錄。",
+      "failure": "同步失敗，保留原倍率。{{error}}"
+    },
     "modelsDevAutoSync": {
       "title": "自動同步 models.dev 定價",
       "description": "開啟後，CC Switch 會在啟動時定期擷取所選模型的最新價格，並儲存到本機定價檔案。",

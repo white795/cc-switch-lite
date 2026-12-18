@@ -91,6 +91,7 @@ const SYNC_SKIP_TABLES: &[&str] = &[
     "usage_daily_rollups",
     "session_log_sync",
     "session_usage_dedup",
+    "codex_fast_rates",
 ];
 
 /// Tables whose local data is preserved from the live database during WebDAV import.
@@ -102,6 +103,7 @@ const SYNC_PRESERVE_TABLES: &[&str] = &[
     "usage_daily_rollups",
     "session_log_sync",
     "session_usage_dedup",
+    "codex_fast_rates",
 ];
 
 /// A database backup entry for the UI
@@ -2196,7 +2198,8 @@ mod tests {
                  ) VALUES ('remote-provider', 'claude', 0, 9, '2099-01-01');
                  INSERT INTO session_log_sync (
                      file_path, last_modified, last_line_offset, last_synced_at
-                 ) VALUES ('/remote/sessions/one.jsonl', 9, 99, 999);",
+                 ) VALUES ('/remote/sessions/one.jsonl', 9, 99, 999);
+                 INSERT INTO codex_fast_rates VALUES (1, 'remote-rates');",
             )?;
         }
         let remote_sql = remote_db.export_sql_string_for_sync()?;
@@ -2223,6 +2226,7 @@ mod tests {
             },
         )?;
         assert_eq!(skipped_counts, (0, 0, 0, 0, 0, 0));
+        assert!(!remote_sql.contains("remote-rates"));
 
         let local_db = Database::memory()?;
         {
@@ -2251,7 +2255,8 @@ mod tests {
                  ) VALUES ('local-provider', 'claude', 1, 0, '2026-03-01');
                  INSERT INTO session_log_sync (
                      file_path, last_modified, last_line_offset, last_synced_at
-                 ) VALUES ('/local/sessions/one.jsonl', 10, 123, 456);",
+                 ) VALUES ('/local/sessions/one.jsonl', 10, 123, 456);
+                 INSERT INTO codex_fast_rates VALUES (1, 'local-rates');",
             )?;
         }
 
@@ -2263,6 +2268,11 @@ mod tests {
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         assert_eq!(providers, vec!["remote-provider"]);
+        assert_eq!(
+            conn.query_row("SELECT snapshot FROM codex_fast_rates", [], |r| r
+                .get::<_, String>(0))?,
+            "local-rates"
+        );
 
         let preserved_counts: (i64, i64, i64, i64, i64) = conn.query_row(
             "SELECT

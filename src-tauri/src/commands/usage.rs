@@ -235,6 +235,19 @@ pub fn update_model_pricing_batch(
 }
 
 #[tauri::command]
+pub(crate) async fn sync_codex_fast_rates(
+    state: State<'_, AppState>,
+) -> Result<crate::services::codex_fast_rates::SyncResult, AppError> {
+    let catalog = crate::services::codex_fast_rates::download().await?;
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::services::model_pricing::apply_codex_fast_catalog(&db, catalog)
+    })
+    .await
+    .map_err(|e| AppError::Message(e.to_string()))?
+}
+
+#[tauri::command]
 pub fn get_models_dev_sync_config(
     state: State<'_, AppState>,
 ) -> Result<ModelsDevSyncState, AppError> {

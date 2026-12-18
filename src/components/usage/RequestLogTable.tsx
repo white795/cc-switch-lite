@@ -302,6 +302,7 @@ export function RequestLogTable({
                                 model={log.model}
                                 tier={log.serviceTier}
                                 multiplier={log.costMultiplier}
+                                verified={log.fastRateKnown}
                               />
                             )}
                           </div>

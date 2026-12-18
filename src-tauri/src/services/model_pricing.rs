@@ -1,3 +1,4 @@
+use super::codex_fast_rates::{self, Rates, Snapshot};
 use crate::config::{atomic_write, get_app_config_dir};
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
@@ -76,6 +77,8 @@ struct ModelPricingFile {
     #[serde(default)]
     models_dev_sync: ModelsDevSyncConfig,
     #[serde(default)]
+    codex_fast_multipliers: Rates,
+    #[serde(default)]
     models: Vec<ModelPricingInfo>,
     #[serde(default)]
     deleted_model_ids: Vec<String>,
@@ -86,6 +89,7 @@ impl Default for ModelPricingFile {
         Self {
             version: MODEL_PRICING_FILE_VERSION,
             models_dev_sync: ModelsDevSyncConfig::default(),
+            codex_fast_multipliers: Rates::new(),
             models: Vec::new(),
             deleted_model_ids: Vec::new(),
         }
@@ -97,6 +101,7 @@ impl Default for ModelPricingFile {
 pub struct ModelsDevSyncState {
     pub config: ModelsDevSyncConfig,
     pub config_path: String,
+    pub codex_fast_revision: u32,
 }
 
 pub fn model_pricing_file_path() -> PathBuf {
@@ -188,6 +193,7 @@ fn normalize_file(mut file: ModelPricingFile) -> Result<ModelPricingFile, AppErr
         )));
     }
 
+    codex_fast_rates::validate_rates(&file.codex_fast_multipliers)?;
     let deleted = normalize_key_list(file.deleted_model_ids)
         .into_iter()
         .collect::<BTreeSet<_>>();
@@ -287,6 +293,7 @@ fn apply_file_to_database(
             params![model_id],
         )?;
     }
+    codex_fast_rates::apply(&transaction, file.codex_fast_multipliers.clone(), None)?;
     transaction.commit()?;
     Ok((upserted, deleted))
 }
@@ -320,10 +327,28 @@ pub fn get_models_dev_sync_state(db: &Database) -> Result<ModelsDevSyncState, Ap
         .lock()
         .map_err(|error| AppError::Config(format!("模型定价文件锁失败: {error}")))?;
     let file = load_or_create_file_unlocked()?;
+    let conn = lock_conn!(db.conn);
     Ok(ModelsDevSyncState {
+        codex_fast_revision: Snapshot::load(&conn)?.revision(),
         config: file.models_dev_sync,
         config_path: model_pricing_file_path().display().to_string(),
     })
+}
+
+pub(crate) fn apply_codex_fast_catalog(
+    db: &Database,
+    catalog: codex_fast_rates::Catalog,
+) -> Result<codex_fast_rates::SyncResult, AppError> {
+    // Re-read overrides after the download, so a concurrent local edit wins.
+    let _file_guard = file_lock()
+        .lock()
+        .map_err(|error| AppError::Config(format!("模型定价文件锁失败: {error}")))?;
+    let file = load_or_create_file_unlocked()?;
+    let mut conn = lock_conn!(db.conn);
+    let tx = conn.transaction()?;
+    let result = codex_fast_rates::apply(&tx, file.codex_fast_multipliers, Some(catalog))?;
+    tx.commit()?;
+    Ok(result)
 }
 
 pub fn save_models_dev_sync_config(
@@ -500,6 +525,33 @@ mod tests {
             cache_read_cost_per_million: "0.1".to_string(),
             cache_creation_cost_per_million: "1.5".to_string(),
         }
+    }
+
+    #[test]
+    #[serial]
+    fn fast_overrides_survive_pricing_writes_and_invalid_edits() {
+        with_test_home(|db, path| {
+            use super::super::session_performance::CodexServiceTier;
+            let rate = || {
+                let conn = db.conn.lock().unwrap();
+                Snapshot::load(&conn)
+                    .unwrap()
+                    .multiplier("gpt-6.3-astra", Some(CodexServiceTier::Priority))
+            };
+            sync_local_model_pricing(db).unwrap();
+            let original = rate();
+            fs::write(path, r#"{"codexFastMultipliers":{"gpt-6.3-astra":1}}"#).unwrap();
+            sync_local_model_pricing(db).unwrap();
+            update_model_pricing_batch(db, vec![sample_pricing()]).unwrap();
+            sync_local_model_pricing(db).unwrap();
+            assert_eq!(rate(), Some(Decimal::ONE));
+            fs::write(path, r#"{"codexFastMultipliers":{"gpt-6.3-astra":-1}}"#).unwrap();
+            assert!(sync_local_model_pricing(db).is_err());
+            assert_eq!(rate(), Some(Decimal::ONE));
+            fs::write(path, "{}").unwrap();
+            sync_local_model_pricing(db).unwrap();
+            assert_eq!(rate(), original);
+        });
     }
 
     #[test]

@@ -94,6 +94,19 @@ describe("RequestLogTable", () => {
             serviceTier: "priority",
             costMultiplier: "2.5",
           },
+          {
+            ...base,
+            requestId: "business",
+            serviceTier: "priority",
+            costMultiplier: "1",
+            fastRateKnown: true,
+          },
+          {
+            ...base,
+            requestId: "unpriced",
+            serviceTier: "priority",
+            fastRateKnown: false,
+          },
           { ...base, requestId: "standard", serviceTier: "default" },
           { ...base, requestId: "unknown", serviceTier: "unknown" },
           { ...base, requestId: "missing" },
@@ -112,7 +125,7 @@ describe("RequestLogTable", () => {
             totalCostUsd: "0",
           })),
         ],
-        total: 9,
+        total: 11,
       },
       isLoading: false,
     });
@@ -123,14 +136,17 @@ describe("RequestLogTable", () => {
         refreshIntervalMs={0}
       />,
     );
-    expect(screen.getByText("usage.serviceTier.fast")).toBeInTheDocument();
+    expect(screen.getAllByText("usage.serviceTier.fast")).toHaveLength(3);
     expect(screen.getAllByText("usage.serviceTier.standard")).toHaveLength(3);
     expect(
       screen.queryByText("usage.serviceTier.unknown"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTitle("usage.serviceTier.fastHint")).toHaveTextContent(
-      "×2.5",
-    );
+    expect(screen.getAllByTitle("usage.serviceTier.fastHint")).toHaveLength(2);
+    expect(screen.getByText("×2.5")).toBeInTheDocument();
+    expect(screen.getByText("×1")).toBeInTheDocument();
+    expect(
+      screen.getByTitle("usage.serviceTier.unverifiedHint"),
+    ).toHaveTextContent("×?");
     expect(screen.getAllByTitle("usage.serviceTier.hint")).toHaveLength(3);
     expect(screen.getAllByText("codex-auto-review")).toHaveLength(3);
   });

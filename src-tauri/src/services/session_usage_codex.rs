@@ -14,6 +14,7 @@
 //! - `thread_settings_applied` → 提取当前速度档位
 //! - `event_msg` (type=token_count) → 提取累计 token 用量，计算 delta
 
+use super::codex_fast_rates::{self, Snapshot};
 use crate::codex_config::get_codex_config_dir;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
@@ -1614,6 +1615,8 @@ fn sync_single_codex_file(
             .unchecked_transaction()
             .map_err(|e| AppError::Database(format!("开启 Codex 会话写入事务失败: {e}")))?;
 
+        // A manual rate refresh may have committed between two import batches.
+        let rates = Snapshot::load(&tx)?;
         let mut batch_imported = 0u32;
         let mut batch_skipped = 0u32;
         let mut batch_suspected = 0u32;
@@ -1630,6 +1633,7 @@ fn sync_single_codex_file(
                 event.timestamp.as_deref(),
                 &mut batch_suspected,
                 &mut pass.pricing,
+                &rates,
             ) {
                 Ok(true) => batch_imported += 1,
                 Ok(false) => batch_skipped += 1,
@@ -1681,6 +1685,7 @@ fn insert_codex_session_entry(
         timestamp,
         suspected_duplicates,
         &mut HashMap::new(),
+        &Snapshot::load(&conn)?,
     )
 }
 
@@ -1700,6 +1705,7 @@ fn insert_codex_session_entry_on_conn(
     timestamp: Option<&str>,
     suspected_duplicates: &mut u32,
     pricing_cache: &mut HashMap<String, Option<ModelPricing>>,
+    rates: &Snapshot,
 ) -> Result<bool, AppError> {
     let created_at = timestamp
         .and_then(|ts| {
@@ -1749,7 +1755,9 @@ fn insert_codex_session_entry_on_conn(
         .entry(model.to_string())
         .or_insert_with(|| find_codex_pricing(conn, model));
     // Unknown modes/models retain their base estimate until a verified rule is available.
-    let multiplier = codex_subscription_multiplier(model, service_tier).unwrap_or(Decimal::ONE);
+    let multiplier = rates
+        .multiplier(model, service_tier)
+        .unwrap_or(Decimal::ONE);
     let (input_cost, output_cost, cache_read_cost, cache_creation_cost, total_cost) = match pricing
     {
         Some(p) => {
@@ -1813,126 +1821,9 @@ fn insert_codex_session_entry_on_conn(
     Ok(inserted_rows > 0)
 }
 
-/// Included-plan usage factors; 5.5/5.6 use the user's historical plan rule.
-/// https://learn.chatgpt.com/zh-Hans/docs/pricing?codex-pricing-speed=fast
-pub(super) fn codex_subscription_multiplier(
-    model: &str,
-    service_tier: Option<CodexServiceTier>,
-) -> Option<Decimal> {
-    if model == "codex-auto-review" {
-        return Some(Decimal::ONE);
-    }
-    match service_tier? {
-        CodexServiceTier::Default => Some(Decimal::ONE),
-        CodexServiceTier::Priority => match model {
-            model
-                if model == "gpt-5.5"
-                    || model.starts_with("gpt-5.5-")
-                    || model == "gpt-5.6"
-                    || model.starts_with("gpt-5.6-") =>
-            {
-                Some(Decimal::new(25, 1))
-            }
-            "gpt-6.2-astra" | "gpt-6.2-sol" => Some(Decimal::from(2)),
-            "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna" => {
-                Some(Decimal::new(25, 1))
-            }
-            _ => None,
-        },
-        CodexServiceTier::Unknown => None,
-    }
-}
-
 /// 查找 Codex 模型定价（带归一化）
 fn find_codex_pricing(conn: &rusqlite::Connection, model_id: &str) -> Option<ModelPricing> {
     find_model_pricing(conn, &normalize_codex_model(model_id))
-}
-
-fn reprice_legacy_codex_fast_usage(conn: &rusqlite::Connection) -> Result<u64, AppError> {
-    const MARKER: &str = "codex_55_56_fast_costs_v1";
-    let tx = conn.unchecked_transaction()?;
-    let applied: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1 AND value = '1')",
-        [MARKER],
-        |row| row.get(0),
-    )?;
-    if applied {
-        return Ok(0);
-    }
-    let model_filter = "(model GLOB 'gpt-5.[56]' OR model GLOB 'gpt-5.[56]-*')";
-    let multiplier = Decimal::new(25, 1);
-    let details = {
-        let mut stmt = tx.prepare(&format!(
-            "SELECT request_id, input_cost_usd, output_cost_usd, cache_read_cost_usd,
-                    cache_creation_cost_usd, cost_multiplier
-             FROM proxy_request_logs WHERE data_source = 'codex_session'
-                AND service_tier = 'priority' AND {model_filter}"
-        ))?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                [
-                    row.get::<_, String>(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ],
-                row.get::<_, String>(5)?,
-            ))
-        })?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
-    let mut updated = 0;
-    for (id, costs, previous_multiplier) in details {
-        let previous_multiplier = previous_multiplier.parse::<Decimal>().map_err(|error| {
-            AppError::Database(format!("Invalid stored Codex multiplier for {id}: {error}"))
-        })?;
-        if previous_multiplier == multiplier {
-            continue;
-        }
-        let base = costs
-            .iter()
-            .try_fold(Decimal::ZERO, |sum, cost| {
-                cost.parse::<Decimal>().map(|cost| sum + cost)
-            })
-            .map_err(|error| {
-                AppError::Database(format!("Invalid stored Codex cost for {id}: {error}"))
-            })?;
-        updated += tx.execute(
-            "UPDATE proxy_request_logs SET cost_multiplier = '2.5', total_cost_usd = ?1 WHERE request_id = ?2",
-            rusqlite::params![(base * multiplier).to_string(), id],
-        )? as u64;
-    }
-    // Earlier tier-aware versions always used ×1 for these models. Rollups have
-    // no multiplier column, so adjust known Fast groups once, in this transaction.
-    let rollups = {
-        let mut stmt = tx.prepare(&format!(
-            "SELECT rowid, total_cost_usd FROM usage_daily_rollups
-             WHERE app_type = 'codex' AND provider_id = '_codex_session'
-                AND service_tier = 'priority' AND {model_filter}"
-        ))?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
-    for (id, cost) in rollups {
-        let cost = cost.parse::<Decimal>().map_err(|error| {
-            AppError::Database(format!(
-                "Invalid stored Codex rollup cost for {id}: {error}"
-            ))
-        })?;
-        updated += tx.execute(
-            "UPDATE usage_daily_rollups SET total_cost_usd = ?1 WHERE rowid = ?2",
-            rusqlite::params![(cost * multiplier).to_string(), id],
-        )? as u64;
-    }
-    tx.execute(
-        "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, '1')",
-        [MARKER],
-    )?;
-    tx.commit()?;
-    Ok(updated)
 }
 
 /// Backfill verified tiers without replaying sessions or resetting import cursors.
@@ -1952,7 +1843,7 @@ pub(crate) fn backfill_codex_service_tiers(
     }
     let (mut updated, rows) = {
         let conn = lock_conn!(db.conn);
-        let updated = reprice_legacy_codex_fast_usage(&conn)?;
+        let updated = codex_fast_rates::ensure_initialized(&conn)?;
         let mut stmt = conn.prepare(
             "SELECT request_id, model, input_tokens, output_tokens, cache_read_tokens, created_at
              FROM proxy_request_logs WHERE data_source = 'codex_session' AND service_tier IS NULL",
@@ -2004,6 +1895,7 @@ pub(crate) fn backfill_codex_service_tiers(
         }
         let conn = lock_conn!(db.conn);
         let tx = conn.unchecked_transaction()?;
+        let rates = Snapshot::load(&tx)?;
         for event in parsed.token_events {
             let Some(index) = event.event_index else {
                 continue;
@@ -2028,7 +1920,7 @@ pub(crate) fn backfill_codex_service_tiers(
             let tier = event.service_tier.unwrap_or(CodexServiceTier::Unknown);
             let mut replacement_cost = None;
             let mut replacement_multiplier = None;
-            if let Some(multiplier) = codex_subscription_multiplier(&event.model, Some(tier)) {
+            if let Some(multiplier) = rates.multiplier(&event.model, Some(tier)) {
                 let costs = tx
                     .query_row(
                         "SELECT cost_multiplier, input_cost_usd, output_cost_usd,
@@ -2253,9 +2145,13 @@ mod tests {
 
     #[test]
     fn subscription_multipliers_use_included_plan_rates() {
-        for model in ["gpt-6.2-astra", "gpt-6.2-sol"] {
+        let db = Database::memory().unwrap();
+        let conn = db.conn.lock().unwrap();
+        codex_fast_rates::install_reference_rates(&conn).unwrap();
+        let rates = Snapshot::load(&conn).unwrap();
+        for model in ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"] {
             assert_eq!(
-                codex_subscription_multiplier(model, Some(CodexServiceTier::Priority)),
+                rates.multiplier(model, Some(CodexServiceTier::Priority)),
                 Some(Decimal::from(2))
             );
         }
@@ -2275,25 +2171,25 @@ mod tests {
             "gpt-6-luna",
         ] {
             assert_eq!(
-                codex_subscription_multiplier(model, Some(CodexServiceTier::Priority)),
+                rates.multiplier(model, Some(CodexServiceTier::Priority)),
                 Some(Decimal::new(25, 1))
             );
         }
         assert_eq!(
-            codex_subscription_multiplier("gpt-unknown", Some(CodexServiceTier::Default)),
+            rates.multiplier("gpt-unknown", Some(CodexServiceTier::Default)),
             Some(Decimal::ONE)
         );
         assert_eq!(
-            codex_subscription_multiplier("gpt-unknown", Some(CodexServiceTier::Priority)),
+            rates.multiplier("gpt-unknown", Some(CodexServiceTier::Priority)),
             None
         );
         assert_eq!(
-            codex_subscription_multiplier("gpt-6.2-sol", Some(CodexServiceTier::Unknown)),
+            rates.multiplier("gpt-6.2-sol", Some(CodexServiceTier::Unknown)),
             None
         );
-        assert_eq!(codex_subscription_multiplier("gpt-6.2-sol", None), None);
+        assert_eq!(rates.multiplier("gpt-6.2-sol", None), None);
         assert_eq!(
-            codex_subscription_multiplier("gpt-5.50", Some(CodexServiceTier::Priority)),
+            rates.multiplier("gpt-5.50", Some(CodexServiceTier::Priority)),
             None
         );
         for tier in [
@@ -2303,10 +2199,77 @@ mod tests {
             Some(CodexServiceTier::Unknown),
         ] {
             assert_eq!(
-                codex_subscription_multiplier("codex-auto-review", tier),
+                rates.multiplier("codex-auto-review", tier),
                 Some(Decimal::ONE)
             );
         }
+    }
+
+    #[test]
+    fn astra_63_import_and_override_keep_stats_in_sync() -> Result<(), AppError> {
+        let dir = tempdir().unwrap();
+        let path = rollout_path(dir.path(), PARENT_ID);
+        let db = Database::memory()?;
+        codex_fast_rates::install_reference_rates(&*lock_conn!(db.conn))?;
+        let mut records = vec![session_meta(PARENT_ID)];
+        for (n, tier) in [(1, "fast"), (2, "default")] {
+            records.push(turn_context_for_model_at(
+                "openai/GPT-6.3-Astra-2026-12-17",
+                "2026-12-17T03:00:01Z",
+            ));
+            records.push(serde_json::json!({"type":"event_msg","payload":{
+                "type":"thread_settings_applied","thread_id":PARENT_ID,
+                "thread_settings":{"service_tier":tier}
+            }}));
+            records.push(token_count_at(
+                100_000 * n,
+                20_000 * n,
+                10_000 * n,
+                &format!("2026-12-17T03:00:0{}Z", n + 1),
+            ));
+        }
+        write_jsonl(&path, &records);
+        assert_eq!(sync_test_file(&db, &path, &[&path])?.imported, 2);
+        let check = |multiplier: &str, fast: &str| -> Result<(), AppError> {
+            let stats = db.get_model_stats(None, None, Some("codex"), None, None)?;
+            for (index, tier, factor, cost) in [
+                (1, CodexServiceTier::Priority, multiplier, fast),
+                (2, CodexServiceTier::Default, "1", "1.048000"),
+            ] {
+                let id = format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{PARENT_ID}:{index}");
+                let log = db.get_request_detail(&id)?.unwrap();
+                assert_eq!(log.model, "gpt-6.3-astra");
+                assert_eq!(log.cost_multiplier, factor);
+                assert_eq!(
+                    log.total_cost_usd.parse::<Decimal>().unwrap(),
+                    cost.parse::<Decimal>().unwrap()
+                );
+                assert_eq!(
+                    (log.input_tokens, log.cache_read_tokens, log.output_tokens),
+                    (100_000, 20_000, 10_000)
+                );
+                let stat = stats.iter().find(|s| s.service_tier == Some(tier)).unwrap();
+                assert_eq!(stat.cost_multiplier.as_deref(), Some(factor));
+                assert_eq!(stat.total_cost, cost);
+                if index == 1 {
+                    assert_eq!(log.fast_rate_known, Some(true));
+                }
+            }
+            Ok(())
+        };
+        check("2", "2.096000")?;
+        let cursor = get_sync_state(&db, &path.to_string_lossy())?;
+        {
+            let conn = lock_conn!(db.conn);
+            let tx = conn.unchecked_transaction()?;
+            let local = codex_fast_rates::Rates::from([("gpt-6.3-astra".into(), Decimal::ONE)]);
+            codex_fast_rates::apply(&tx, local, None)?;
+            tx.commit()?;
+        }
+        check("1", "1.048000")?;
+        assert_eq!(get_sync_state(&db, &path.to_string_lossy())?, cursor);
+        assert_unchanged_codex_file_is_skipped(&db, &path)?;
+        Ok(())
     }
 
     #[test]
@@ -2351,7 +2314,10 @@ mod tests {
                  VALUES ('retained-cursor', 1, 23, 4)", [],
             )?;
         }
-        assert_eq!(backfill_codex_service_tiers(&db, dir.path())?, 4);
+        assert_eq!(
+            codex_fast_rates::install_reference_rates(&*lock_conn!(db.conn))?,
+            4
+        );
         assert_eq!(backfill_codex_service_tiers(&db, dir.path())?, 0);
         let conn = lock_conn!(db.conn);
         for (id, expected, multiplier) in [
@@ -2411,6 +2377,7 @@ mod tests {
         fs::create_dir(&sessions).unwrap();
         let path = rollout_path(&sessions, PARENT_ID);
         let db = Database::memory()?;
+        codex_fast_rates::install_reference_rates(&*lock_conn!(db.conn))?;
         let mut records = vec![session_meta(PARENT_ID)];
         let cases = [
             ("gpt-6.2-sol", Some("priority"), "2", "3.8"),

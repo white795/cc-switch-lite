@@ -2,6 +2,7 @@
 //!
 //! 提供使用量数据的聚合查询功能
 
+use super::codex_fast_rates::Snapshot;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
 use crate::services::sql_helpers::{
@@ -142,6 +143,9 @@ pub struct RequestLogDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_model: Option<String>,
     pub cost_multiplier: String,
+    /// Distinguishes an explicit Fast ×1 from an unpriced model's fallback.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast_rate_known: Option<bool>,
     pub input_tokens: u32,
     pub output_tokens: u32,
     pub cache_read_tokens: u32,
@@ -174,6 +178,16 @@ pub struct RequestLogDetail {
     pub pricing_model: Option<String>,
 }
 
+impl RequestLogDetail {
+    fn set_fast_rate_known(&mut self, rates: &Snapshot) {
+        if self.data_source.as_deref() == Some("codex_session")
+            && self.service_tier == Some(super::session_performance::CodexServiceTier::Priority)
+        {
+            self.fast_rate_known = Some(rates.multiplier(&self.model, self.service_tier).is_some());
+        }
+    }
+}
+
 /// 把 28 列的查询结果映射为 `RequestLogDetail`。
 ///
 /// 调用方的 SELECT **必须**按以下顺序返回 28 列：
@@ -193,6 +207,7 @@ fn row_to_request_log_detail(row: &rusqlite::Row<'_>) -> rusqlite::Result<Reques
         app_type: row.get(3)?,
         model: row.get(4)?,
         request_model: row.get(5)?,
+        fast_rate_known: None,
         cost_multiplier: row
             .get::<_, Option<String>>(6)?
             .unwrap_or_else(|| "1".to_string()),
@@ -1622,6 +1637,7 @@ impl Database {
             .chain(&rollup_params)
             .map(|p| p.as_ref())
             .collect();
+        let rates = Snapshot::load(&conn)?;
         let row_mapper = |row: &rusqlite::Row| {
             let request_count: i64 = row.get(1)?;
             let total_cost: f64 = row.get(3)?;
@@ -1633,9 +1649,9 @@ impl Database {
 
             let model: String = row.get(0)?;
             let service_tier = row.get(4)?;
-            let cost_multiplier =
-                super::session_usage_codex::codex_subscription_multiplier(&model, service_tier)
-                    .map(|value| value.to_string());
+            let cost_multiplier = rates
+                .multiplier(&model, service_tier)
+                .map(|value| value.to_string());
             Ok(ModelStats {
                 model,
                 service_tier,
@@ -1769,6 +1785,7 @@ impl Database {
 
         let mut stmt = conn.prepare(&sql)?;
         let params_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|p| p.as_ref()).collect();
+        let rates = Snapshot::load(&conn)?;
         let rows = stmt.query_map(params_refs.as_slice(), row_to_request_log_detail)?;
 
         let mut logs = Vec::new();
@@ -1776,6 +1793,7 @@ impl Database {
 
         for row in rows {
             let mut log = row?;
+            log.set_fast_rate_known(&rates);
             Self::maybe_backfill_log_costs(&conn, &mut log, &mut pricing_cache)?;
             logs.push(log);
         }
@@ -1812,6 +1830,7 @@ impl Database {
 
         match result {
             Ok(mut detail) => {
+                detail.set_fast_rate_known(&Snapshot::load(&conn)?);
                 let mut pricing_cache = HashMap::new();
                 Self::maybe_backfill_log_costs(&conn, &mut detail, &mut pricing_cache)?;
                 Ok(Some(detail))
@@ -2511,6 +2530,7 @@ mod tests {
         let db = Database::memory()?;
         {
             let conn = lock_conn!(db.conn);
+            crate::services::codex_fast_rates::install_reference_rates(&conn)?;
             for (index, tier) in [Some("priority"), Some("default"), Some("unknown"), None]
                 .into_iter()
                 .enumerate()

@@ -1,4 +1,5 @@
 pub mod balance;
+pub(crate) mod codex_fast_rates;
 pub mod coding_plan;
 pub mod config;
 pub mod env_checker;
