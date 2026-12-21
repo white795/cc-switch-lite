@@ -28,11 +28,6 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/components/sessions/SessionToc", () => ({
-  SessionTocSidebar: () => null,
-  SessionTocDialog: () => null,
-}));
-
 vi.mock("@/components/ConfirmDialog", () => ({
   ConfirmDialog: ({
     isOpen,
@@ -78,6 +73,38 @@ const renderPage = (appId = "codex", visibleApps?: VisibleApps) => {
     ),
   };
 };
+
+const renderLongConversation = (providerId = "codex") => {
+  const sourcePath = "/mock/long.jsonl";
+  setSessionFixtures(
+    [
+      {
+        providerId,
+        sessionId: "long",
+        title: "Long chat",
+        sourcePath,
+        lastActiveAt: 2,
+      },
+      {
+        providerId,
+        sessionId: "short",
+        title: "Short chat",
+        sourcePath: "/mock/short.jsonl",
+        lastActiveAt: 1,
+      },
+    ],
+    {
+      [`${providerId}:${sourcePath}`]: Array.from({ length: 45 }, (_, i) => ({
+        role: i % 7 === 0 ? "user" : "assistant",
+        content: `Message ${i}`,
+      })),
+      [`${providerId}:/mock/short.jsonl`]: [{ role: "user", content: "Short" }],
+    },
+  );
+  return renderPage(providerId);
+};
+
+const currentToc = () => screen.queryAllByLabelText(/^#\d+ Message /);
 
 const openSearch = () => {
   const searchButton = Array.from(screen.getAllByRole("button")).find(
@@ -343,6 +370,141 @@ describe("SessionManagerPage", () => {
     historySpy.mockRestore();
     messagesSpy.mockRestore();
   });
+
+  it.each(["codex", "claude"])(
+    "loads the rest of the selected %s conversation from the header without scrolling",
+    async (providerId) => {
+      const pages = vi.spyOn(sessionsApi, "getMessagePage");
+      const list = vi.spyOn(sessionsApi, "listPage");
+      const performance = vi.spyOn(sessionsApi, "getPerformance");
+      const complete = vi.spyOn(sessionsApi, "getMessages");
+      renderLongConversation(providerId);
+      const all = await screen.findByRole("button", {
+        name: "sessionManager.loadAllMessages",
+      });
+      const viewport = screen.getByRole("button", {
+        name: "sessionManager.loadMoreMessages",
+      }).parentElement!;
+      expect(viewport).not.toContainElement(all);
+      expect(currentToc()).toHaveLength(3);
+      expect(pages).toHaveBeenCalledTimes(1);
+      viewport.scrollTop = 123;
+      fireEvent.click(all);
+      await waitFor(() => expect(currentToc()).toHaveLength(7));
+      expect(screen.getByLabelText("#7 Message 42")).toBeEnabled();
+      expect(viewport.scrollTop).toBe(123);
+      expect(pages.mock.calls).toEqual([
+        [providerId, "/mock/long.jsonl", null],
+        [providerId, "/mock/long.jsonl", { offset: 20, fileSize: 45 }],
+        [providerId, "/mock/long.jsonl", { offset: 40, fileSize: 45 }],
+      ]);
+      expect(all).not.toBeInTheDocument();
+      expect(
+        within(viewport).getByText("sessionManager.allLoaded"),
+      ).toBeInTheDocument();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(complete).not.toHaveBeenCalled();
+      expect(performance).not.toHaveBeenCalled();
+      pages.mockRestore();
+      list.mockRestore();
+      performance.mockRestore();
+      complete.mockRestore();
+    },
+  );
+
+  it.each(["stop", "switch"])(
+    "does not request another page after %s during load all",
+    async (action) => {
+      const original = sessionsApi.getMessagePage;
+      const pages = vi.spyOn(sessionsApi, "getMessagePage");
+      const { client } = renderLongConversation();
+      const all = await screen.findByRole("button", {
+        name: "sessionManager.loadAllMessages",
+      });
+      const viewport = screen.getByRole("button", {
+        name: "sessionManager.loadMoreMessages",
+      }).parentElement!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      pages.mockImplementationOnce(async (...args) => {
+        await pending;
+        return original(...args);
+      });
+      fireEvent.click(all);
+      const stop = await screen.findByRole("button", {
+        name: "sessionManager.stopLoadingMessages",
+      });
+      fireEvent.scroll(viewport);
+      expect(pages).toHaveBeenCalledTimes(2);
+      if (action === "stop") {
+        fireEvent.click(stop);
+      } else {
+        fireEvent.click(screen.getByText("Short chat"));
+        await screen.findByRole("heading", { name: "Short chat" });
+      }
+      await act(async () => release());
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(
+        pages.mock.calls.filter(([, path]) => path === "/mock/long.jsonl"),
+      ).toHaveLength(2);
+      if (action === "switch") {
+        await waitFor(() => expect(currentToc()).toHaveLength(0));
+        expect(
+          screen.queryByText("sessionManager.loadAllMessages"),
+        ).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText("Long chat"));
+      }
+      await waitFor(() => expect(currentToc()).toHaveLength(6));
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "sessionManager.loadAllMessages",
+        }),
+      );
+      await waitFor(() => expect(currentToc()).toHaveLength(7));
+      expect(pages).toHaveBeenLastCalledWith("codex", "/mock/long.jsonl", {
+        offset: 40,
+        fileSize: 45,
+      });
+      pages.mockRestore();
+    },
+  );
+
+  it.each(["read error", "stalled cursor"])(
+    "keeps messages and retries the same page after a %s",
+    async (failure) => {
+      const original = sessionsApi.getMessagePage;
+      const pages = vi.spyOn(sessionsApi, "getMessagePage");
+      renderLongConversation();
+      const all = await screen.findByRole("button", {
+        name: "sessionManager.loadAllMessages",
+      });
+      pages
+        .mockImplementationOnce(original)
+        .mockImplementationOnce(async (_provider, _path, cursor) => {
+          if (failure === "read error")
+            throw new Error("temporary read failure");
+          return { messages: [], nextCursor: cursor };
+        });
+      fireEvent.click(all);
+      const retry = await screen.findByRole("button", {
+        name: "sessionManager.retryAllMessages",
+      });
+      expect(currentToc()).toHaveLength(6);
+      expect(pages).toHaveBeenCalledTimes(3);
+      fireEvent.click(retry);
+      await waitFor(() => expect(currentToc()).toHaveLength(7));
+      expect(pages.mock.calls.map(([, , cursor]) => cursor?.offset)).toEqual([
+        undefined,
+        20,
+        40,
+        40,
+      ]);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      pages.mockRestore();
+    },
+  );
 
   it.each(["codex", "claude"])(
     "reads %s messages in pages and computes performance only on demand",

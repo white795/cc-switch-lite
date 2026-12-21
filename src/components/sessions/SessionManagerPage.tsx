@@ -21,6 +21,7 @@ import {
   ListTree,
   List,
   ChevronDown,
+  ChevronsDown,
   ChevronRight,
   ChevronsDownUp,
 } from "lucide-react";
@@ -403,6 +404,10 @@ export function SessionManagerPage({
     isPaged: hasPagedMessages,
     hasMore: hasMoreMessages,
     fetchMore: fetchMoreMessages,
+    isFetchingAll: isFetchingAllMessages,
+    loadedCount: loadedMessageCount,
+    fetchAll: fetchAllMessages,
+    stopFetchingAll: stopFetchingAllMessages,
   } = useSessionMessagesQuery(
     selectedSession?.providerId,
     selectedSession?.sourcePath,
@@ -1582,6 +1587,41 @@ export function SessionManagerPage({
                     </h2>
 
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {hasMoreMessages && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="gap-1.5 px-2.5 tabular-nums"
+                          disabled={
+                            isFetchingMessages && !isFetchingAllMessages
+                          }
+                          onClick={() => {
+                            if (isFetchingAllMessages)
+                              stopFetchingAllMessages();
+                            else void fetchAllMessages();
+                          }}
+                        >
+                          {isFetchingAllMessages ? (
+                            <RefreshCw
+                              className="size-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <ChevronsDown
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {isFetchingAllMessages
+                            ? t("sessionManager.stopLoadingMessages", {
+                                count: loadedMessageCount,
+                              })
+                            : messagesError
+                              ? t("sessionManager.retryAllMessages")
+                              : t("sessionManager.loadAllMessages")}
+                        </Button>
+                      )}
                       {isMac() && (
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -1913,6 +1953,7 @@ export function SessionManagerPage({
                       const viewport = event.currentTarget;
                       if (
                         hasMoreMessages &&
+                        !isFetchingAllMessages &&
                         !isFetchingMessages &&
                         !messagesError &&
                         viewport.scrollHeight -
@@ -1980,7 +2021,7 @@ export function SessionManagerPage({
                         </Button>
                       </div>
                     )}
-                    {hasMoreMessages && (
+                    {hasMoreMessages && !isFetchingAllMessages && (
                       <Button
                         variant="outline"
                         className={cn(
