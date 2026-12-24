@@ -301,6 +301,20 @@ describe("App integration with MSW", () => {
     expect(await screen.findByTestId("provider-list")).toBeInTheDocument();
   });
 
+  it("restores Usage directly and keeps navigation available while the page loads", async () => {
+    localStorage.setItem("cc-switch-last-view", "usage");
+    const { default: App } = await import("@/App");
+    renderApp(App);
+
+    const config = screen.getByRole("button", { name: /nav\.config|配置/ });
+    expect(
+      await screen.findByRole("tablist", { name: "usage.title" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("provider-list")).not.toBeInTheDocument();
+    fireEvent.click(config);
+    expect(await screen.findByTestId("provider-list")).toBeInTheDocument();
+  });
+
   it("lists Antigravity as a configuration app", async () => {
     const { AppSwitcher } = await vi.importActual<
       typeof import("@/components/AppSwitcher")
