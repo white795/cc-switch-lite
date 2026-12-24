@@ -4167,13 +4167,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    #[serial_test::serial]
-    fn provider_performance_uses_native_samples_and_respects_scope() -> Result<(), AppError> {
-        use serde_json::json;
-        use std::io::Write;
-
-        let temp = tempfile::tempdir().unwrap();
+    fn performance_home(path: &std::path::Path) -> Result<impl Drop, AppError> {
         struct RestoreHome(Option<std::ffi::OsString>);
         impl Drop for RestoreHome {
             fn drop(&mut self) {
@@ -4184,9 +4178,127 @@ mod tests {
                 crate::settings::reload_settings().unwrap();
             }
         }
-        let _restore = RestoreHome(std::env::var_os("CC_SWITCH_TEST_HOME"));
-        std::env::set_var("CC_SWITCH_TEST_HOME", temp.path());
+        let restore = RestoreHome(std::env::var_os("CC_SWITCH_TEST_HOME"));
+        std::env::set_var("CC_SWITCH_TEST_HOME", path);
         crate::settings::reload_settings()?;
+        Ok(restore)
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn codex_orphan_turn_does_not_hide_or_misattribute_completed_requests() -> Result<(), AppError>
+    {
+        use crate::services::{session_performance, session_usage_codex};
+        use serde_json::json;
+        use std::io::Write;
+
+        let temp = tempfile::tempdir().unwrap();
+        let _restore = performance_home(temp.path())?;
+        let dir = temp.path().join(".codex/sessions");
+        std::fs::create_dir_all(&dir).unwrap();
+        let thread = "00000000-0000-4000-8000-000000000333";
+        let mut file = std::fs::File::create(dir.join(format!("rollout-{thread}.jsonl"))).unwrap();
+        let mut emit = |kind: &str, payload| {
+            writeln!(
+                file,
+                "{}",
+                json!({"timestamp":"2026-12-18T01:00:01Z","type":kind,"payload":payload})
+            )
+            .unwrap();
+        };
+        emit("session_meta", json!({"id":thread}));
+        emit(
+            "event_msg",
+            json!({"type":"task_started","turn_id":"orphan"}),
+        );
+        for (turn, tiers, first_ms) in [
+            ("fast", ["priority", "priority"], 1000),
+            ("standard", ["default", "default"], 2000),
+            ("mixed", ["default", "priority"], 3000),
+        ] {
+            emit("event_msg", json!({"type":"task_started","turn_id":turn}));
+            emit(
+                "turn_context",
+                json!({"turn_id":turn,"model":"gpt-6.3-astra"}),
+            );
+            for (i, tier) in tiers.iter().enumerate() {
+                emit(
+                    "event_msg",
+                    json!({"type":"thread_settings_applied","thread_id":thread,"thread_settings":{"service_tier":tier}}),
+                );
+                let id = format!("{turn}-{i}");
+                emit(
+                    "event_msg",
+                    json!({"type":"item_completed","thread_id":thread,"turn_id":turn,"started_at_ms":1000,"completed_at_ms":1500,"content_token_count":10+10*i,"item":{"id":id,"type":"AgentMessage"}}),
+                );
+                let usage = json!({"input_tokens":100,"output_tokens":20+10*i});
+                let record =
+                    json!({"thread_id":thread,"turn_id":turn,"response_id":id,"usage":usage});
+                let mut count = json!({"type":"token_count","info":{"last_token_usage":usage}});
+                if (turn == "standard" && i == 0) || (turn == "mixed" && i == 1) {
+                    count["turn_id"] = json!(turn);
+                }
+                if turn == "standard" {
+                    emit("event_msg", count);
+                    emit("token_usage_record", record);
+                } else {
+                    emit("token_usage_record", record);
+                    emit("event_msg", count);
+                }
+            }
+            emit(
+                "event_msg",
+                json!({"type":"task_complete","turn_id":turn,"duration_ms":9000,"time_to_first_token_ms":first_ms}),
+            );
+        }
+        drop(file);
+        let db = Database::memory()?;
+        assert_eq!(session_usage_codex::sync_codex_usage(&db)?.imported, 6);
+        let mut logs = (1..=6)
+            .map(|i| {
+                db.get_request_detail(&format!("codex_session:thread-v1:{thread}:{i}"))
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        session_performance::enrich_logs(&mut logs);
+        for (i, pair) in logs.chunks_exact(2).enumerate() {
+            assert!(pair[0].session_timing.is_none());
+            let last = pair[1].session_timing.as_ref().unwrap();
+            assert_eq!(last.first_token_ms, Some((i as u64 + 1) * 1000));
+            assert_eq!((last.output_tokens, last.generation_ms), (20, Some(500)));
+        }
+        let before = db.get_model_stats(None, None, Some("codex"), None, None)?;
+        let mut stats =
+            db.model_stats_with_performance(None, None, Some("codex"), None, None, true)?;
+        assert_eq!(stats.len(), 2);
+        for row in &mut stats {
+            let fast = row.service_tier == Some(session_performance::CodexServiceTier::Priority);
+            assert_eq!(row.request_count, 3);
+            assert_eq!(row.performance.len(), 1);
+            let sample = row.performance.pop().unwrap();
+            assert_eq!((sample.first_samples, sample.speed_samples), (1, 1));
+            assert_eq!(
+                sample.median_first_ms,
+                Some(if fast { 1000.0 } else { 2000.0 })
+            );
+            assert_eq!(sample.tokens_per_second, Some(30.0));
+        }
+        assert_eq!(
+            serde_json::to_value(stats).unwrap(),
+            serde_json::to_value(before).unwrap()
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn provider_performance_uses_native_samples_and_respects_scope() -> Result<(), AppError> {
+        use serde_json::json;
+        use std::io::Write;
+
+        let temp = tempfile::tempdir().unwrap();
+        let _restore = performance_home(temp.path())?;
 
         let claude_dir = temp.path().join(".claude/projects/project");
         std::fs::create_dir_all(&claude_dir).unwrap();

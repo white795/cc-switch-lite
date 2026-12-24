@@ -802,18 +802,102 @@ struct TurnTiming {
     responses: HashSet<String>,
     completed: HashMap<TokenCountersSignature, VecDeque<TextTiming>>,
     requests: Vec<(u32, Option<TextTiming>)>,
+    incomplete_mapping: bool,
     inherited: bool,
     model: String,
+}
+
+struct BilledRequest {
+    index: u32,
+    model: String,
+    turn_id: Option<String>,
+    usage: Option<TokenCountersSignature>,
 }
 
 #[derive(Default)]
 struct CodexPerformance {
     turns: HashMap<String, TurnTiming>,
+    pending: Option<BilledRequest>,
     result: super::session_performance::FileTimings,
 }
 
+impl TurnTiming {
+    fn has_response(&self, usage: &TokenCountersSignature) -> bool {
+        !self.inherited && self.completed.get(usage).is_some_and(|q| !q.is_empty())
+    }
+}
+
 impl CodexPerformance {
+    fn flush_request(&mut self) {
+        if let Some(request) = self.pending.take() {
+            self.attach_request(request, false);
+        }
+    }
+
+    fn attach_request(&mut self, request: BilledRequest, allow_delay: bool) {
+        // token_count has no response ID. A native response is usable once,
+        // and only with the same per-response counters (never the cumulative total).
+        let usage = request.usage.as_ref();
+        let turn = if let Some(id) = &request.turn_id {
+            let Some(turn) = self.turns.get_mut(id) else {
+                return;
+            };
+            Some(turn)
+        } else if self.turns.len() == 1 {
+            self.turns.values_mut().next()
+        } else {
+            let mut candidates = self
+                .turns
+                .values_mut()
+                .filter(|turn| usage.is_some_and(|u| turn.has_response(u)));
+            let first = candidates.next();
+            if let Some(second) = candidates.next() {
+                // A collision must not promote an earlier row to "last" or
+                // turn a mixed-tier sample into a single-tier measurement.
+                for turn in first.into_iter().chain([second]).chain(candidates) {
+                    turn.incomplete_mapping = true;
+                }
+                return;
+            }
+            first
+        };
+        // Some logs write the response record just after token_count. Keep at
+        // most one request, never across another bill or a turn boundary.
+        if allow_delay && usage.is_some_and(|u| turn.as_ref().is_none_or(|t| !t.has_response(u))) {
+            self.pending = Some(request);
+            return;
+        }
+        let Some(turn) = turn else {
+            for open in self.turns.values_mut() {
+                open.incomplete_mapping = true;
+            }
+            return;
+        };
+        let text = usage
+            .and_then(|u| turn.completed.get_mut(u))
+            .and_then(VecDeque::pop_front)
+            .filter(|s| s.ms > 0);
+        turn.requests.push((request.index, text));
+        if turn.model.is_empty() {
+            turn.model = request.model;
+        } else if turn.model != request.model {
+            turn.model = "mixed".into();
+        }
+    }
+
     fn event(&mut self, payload: &serde_json::Value, rollout: &str, thread: Option<&str>) {
+        if matches!(
+            payload["type"].as_str(),
+            Some(
+                "task_started"
+                    | "turn_started"
+                    | "task_complete"
+                    | "turn_complete"
+                    | "turn_aborted"
+            )
+        ) {
+            self.flush_request();
+        }
         if payload["type"] == "turn_aborted" {
             if let Some(id) = payload["turn_id"].as_str() {
                 self.turns.remove(id);
@@ -865,11 +949,15 @@ impl CodexPerformance {
                 }
             }
             Some("task_complete" | "turn_complete") => {
-                let Some(turn) = self.turns.remove(id) else {
+                let Some(mut turn) = self.turns.remove(id) else {
                     return;
                 };
                 if turn.inherited || (turn.requests.is_empty() && turn.responses.is_empty()) {
                     return;
+                }
+                if turn.incomplete_mapping {
+                    // Keep the native session sample, without attributing it to a guessed request.
+                    turn.requests.clear();
                 }
                 let timing = super::session_performance::SessionTiming {
                     elapsed_ms: payload["duration_ms"].as_u64(),
@@ -1194,28 +1282,24 @@ fn read_codex_file(
                             current_service_tier,
                         );
                     }
-                    let turn = if let Some(id) = payload["turn_id"].as_str() {
-                        perf.turns.get_mut(id)
-                    } else if perf.turns.len() == 1 {
-                        perf.turns.values_mut().next()
-                    } else {
-                        None
-                    };
-                    if let Some(turn) = turn {
-                        // token_count has no response ID. Match the native completion's
-                        // full per-response usage before assigning its text to a billed row.
-                        let text = signature
-                            .last
-                            .as_ref()
-                            .and_then(|usage| turn.completed.get_mut(usage))
-                            .and_then(VecDeque::pop_front)
-                            .filter(|s| s.ms > 0);
-                        turn.requests.push((index, text));
-                        if turn.model.is_empty() {
-                            turn.model.clone_from(&current_model);
-                        } else if turn.model != current_model {
-                            turn.model = "mixed".into();
-                        }
+                    perf.flush_request();
+                    if !perf.turns.is_empty()
+                        && payload["thread_id"]
+                            .as_str()
+                            .is_none_or(|id| Some(id) == meta_thread_id.as_deref())
+                    {
+                        perf.attach_request(
+                            BilledRequest {
+                                index,
+                                model: current_model.clone(),
+                                turn_id: payload["turn_id"].as_str().map(str::to_owned),
+                                usage: signature
+                                    .last
+                                    .clone()
+                                    .filter(|u| u.input.is_some() || u.output.is_some()),
+                            },
+                            true,
+                        );
                     }
                 }
                 token_events.push(ParsedTokenEvent {
