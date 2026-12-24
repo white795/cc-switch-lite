@@ -220,7 +220,7 @@ export function SessionManagerPage({
   const [search, setSearch] = useState("");
   const {
     data,
-    isLoading,
+    isLoading: isLoadingSessions,
     isFetching,
     error: listError,
     refetch,
@@ -296,16 +296,12 @@ export function SessionManagerPage({
     }
   }, [providerFilter, visibleApps]);
 
-  // Only build the full metadata index while searching.
-  const { search: searchSessions } = useSessionSearch({
+  const { filteredSessions, isSearching } = useSessionSearch({
     sessions,
     providerFilter,
-    enabled: Boolean(search.trim()),
+    query: search,
   });
-
-  const filteredSessions = useMemo(() => {
-    return searchSessions(search);
-  }, [searchSessions, search]);
+  const isLoading = isLoadingSessions || isSearching;
 
   const groupedSessions = useMemo(
     () =>

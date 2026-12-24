@@ -1,75 +1,115 @@
-import { useCallback, useMemo } from "react";
-import FlexSearch from "flexsearch";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionMeta } from "@/types";
+import {
+  buildSessionSearch,
+  sessionDocuments,
+  type SearchRequest,
+  type SearchResponse,
+} from "@/lib/sessionSearch";
 
 interface UseSessionSearchOptions {
   sessions: SessionMeta[];
   providerFilter: string;
-  enabled: boolean;
+  query: string;
 }
 
-interface UseSessionSearchResult {
-  search: (query: string) => SessionMeta[];
+interface HistoryIndex {
+  sessions: SessionMeta[];
+  worker?: Worker;
+  local?: ReturnType<typeof buildSessionSearch>;
 }
 
-/**
- * 使用 FlexSearch 实现会话全文搜索
- * 索引会话元数据（标题、摘要、项目目录等）
- */
 export function useSessionSearch({
   sessions,
   providerFilter,
-  enabled,
-}: UseSessionSearchOptions): UseSessionSearchResult {
-  const filteredByProvider = useMemo(() => {
-    if (providerFilter === "all") return sessions;
-    return sessions.filter((s) => s.providerId === providerFilter);
-  }, [sessions, providerFilter]);
+  query,
+}: UseSessionSearchOptions) {
+  const needle = query.trim();
+  const history = useRef<HistoryIndex>();
+  const [result, setResult] = useState<
+    SearchResponse & { sessions: SessionMeta[] }
+  >();
 
-  const index = useMemo(() => {
-    if (!enabled) return null;
-    const nextIndex = new FlexSearch.Index({
-      tokenize: "full",
-      resolution: 9,
-    });
-
-    filteredByProvider.forEach((session, idx) => {
-      const metaContent = [
-        session.sessionId,
-        session.title,
-        session.summary,
-        session.projectDir,
-        session.sourcePath,
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      nextIndex.add(idx, metaContent);
-    });
-
-    return nextIndex;
-  }, [filteredByProvider, enabled]);
-
-  const search = useCallback(
-    (query: string): SessionMeta[] => {
-      const needle = query.trim();
-
-      if (!needle) {
-        return [...filteredByProvider].sort((a, b) => {
-          const aTs = a.lastActiveAt ?? a.createdAt ?? 0;
-          const bTs = b.lastActiveAt ?? b.createdAt ?? 0;
-          return bTs - aTs;
-        });
-      }
-
-      const results = index!.search(needle, {
-        limit: filteredByProvider.length,
-      }) as number[];
-
-      return results.map((idx) => filteredByProvider[idx]);
+  useEffect(
+    () => () => {
+      history.current?.worker?.terminate();
+      history.current = undefined;
     },
-    [index, filteredByProvider],
+    [],
   );
 
-  return { search };
+  useEffect(() => {
+    // Clearing the input switches the list back to recent sessions. Keep the
+    // index for the last immutable history snapshot until it changes or we leave.
+    if (!needle) return;
+    if (history.current?.sessions !== sessions) {
+      history.current?.worker?.terminate();
+      history.current = { sessions };
+    }
+    if (!sessions.length) return;
+    const current = history.current;
+    let active = true;
+    const searchLocally = () => {
+      current.worker?.terminate();
+      current.worker = undefined;
+      if (!active) return;
+      current.local ??= buildSessionSearch(sessionDocuments(sessions));
+      setResult({ sessions, query: needle, matches: current.local(needle) });
+    };
+    if (typeof Worker === "undefined" || current.local) {
+      searchLocally();
+      return;
+    }
+
+    try {
+      const request: SearchRequest = { query: needle };
+      if (!current.worker) {
+        current.worker = new Worker(
+          new URL("../lib/sessionSearch.worker.ts", import.meta.url),
+          { type: "module" },
+        );
+        request.documents = sessionDocuments(sessions);
+      }
+      const worker = current.worker;
+      worker.onmessage = ({ data }: MessageEvent<SearchResponse>) => {
+        if (active && data.query === needle) setResult({ sessions, ...data });
+      };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        searchLocally();
+      };
+      worker.onmessageerror = searchLocally;
+      worker.postMessage(request);
+      return () => {
+        active = false;
+        worker.onmessage = null;
+      };
+    } catch {
+      // Some desktop WebViews disallow workers on custom URL schemes.
+      searchLocally();
+    }
+  }, [needle, sessions]);
+
+  const matches =
+    result?.sessions === sessions && result.query === needle
+      ? result.matches
+      : undefined;
+  const filteredSessions = useMemo(() => {
+    const byProvider = (s: SessionMeta) =>
+      providerFilter === "all" || s.providerId === providerFilter;
+    if (!needle) {
+      return sessions
+        .filter(byProvider)
+        .sort(
+          (a, b) =>
+            (b.lastActiveAt ?? b.createdAt ?? 0) -
+            (a.lastActiveAt ?? a.createdAt ?? 0),
+        );
+    }
+    return matches?.map((i) => sessions[i]).filter(byProvider) ?? [];
+  }, [sessions, providerFilter, needle, matches]);
+  return {
+    filteredSessions,
+    isSearching: !!needle && sessions.length > 0 && !matches,
+  };
 }
