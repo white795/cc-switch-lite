@@ -5,6 +5,21 @@ Changes to CC Switch Lite are recorded here. Entries for 3.20.4 and earlier are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.23.1] - 2026-12-24
+
+### Added
+
+- In a Codex or Claude conversation, click **Load all messages** next to the title to load the rest of the conversation and its table of contents without scrolling. You can stop and resume without losing your place ([#10](https://github.com/white795/cc-switch-lite/pull/10)).
+
+### Changed
+
+- Load the Usage and Sessions pages when opened to reduce the amount of JavaScript loaded at startup ([#13](https://github.com/white795/cc-switch-lite/pull/13)).
+- Build and reuse the session search index in a background worker where supported. Keep the current conversation open while search results are pending so that typing does not interrupt message loading ([#14](https://github.com/white795/cc-switch-lite/pull/14)).
+
+### Fixed
+
+- Restore time to first token and generation speed for completed Codex turns when an earlier turn has no end event. Match requests only when their usage identifies the turn unambiguously. Token counts and costs are unchanged ([#15](https://github.com/white795/cc-switch-lite/pull/15)).
+
 ## [3.23.0] - 2026-12-18
 
 ### Added
