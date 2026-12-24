@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -71,7 +79,6 @@ import { AddProviderDialog } from "@/components/providers/AddProviderDialog";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SettingsPage } from "@/components/settings/SettingsPage";
-import { UsageModulePage } from "@/components/usage/UsageModulePage";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import UsageScriptModal from "@/components/UsageScriptModal";
 import UnifiedMcpPanel from "@/components/mcp/UnifiedMcpPanel";
@@ -93,7 +100,6 @@ import { AgentsPanel } from "@/components/agents/AgentsPanel";
 import { UniversalProviderPanel } from "@/components/universal";
 import { McpIcon } from "@/components/BrandIcons";
 import { Button } from "@/components/ui/button";
-import { SessionManagerPage } from "@/components/sessions/SessionManagerPage";
 import {
   useDisableCurrentOmo,
   useDisableCurrentOmoSlim,
@@ -111,6 +117,19 @@ import {
   type ConfigAppId,
   type HomeAppId,
 } from "@/config/appConfig";
+
+const UsageModulePage = lazy(() =>
+  import("@/components/usage/UsageModulePage").then(({ UsageModulePage }) => ({
+    default: UsageModulePage,
+  })),
+);
+const SessionManagerPage = lazy(() =>
+  import("@/components/sessions/SessionManagerPage").then(
+    ({ SessionManagerPage }) => ({
+      default: SessionManagerPage,
+    }),
+  ),
+);
 
 type View =
   | "providers"
@@ -1575,32 +1594,33 @@ function App() {
       );
     }
 
-    if (currentView === "usage") {
+    if (currentView === "usage" || currentView === "sessions") {
       return (
         <motion.div
-          key="usage"
+          key={currentView}
           className="flex flex-1 min-h-0 flex-col"
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
           transition={VIEW_TRANSITION}
         >
-          <UsageModulePage />
-        </motion.div>
-      );
-    }
-
-    if (currentView === "sessions") {
-      return (
-        <motion.div
-          key="sessions"
-          className="flex flex-1 min-h-0 flex-col"
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={VIEW_TRANSITION}
-        >
-          <SessionManagerPage appId="all" visibleApps={visibleApps} />
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+              >
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                {t("common.loading")}
+              </div>
+            }
+          >
+            {currentView === "usage" ? (
+              <UsageModulePage />
+            ) : (
+              <SessionManagerPage appId="all" visibleApps={visibleApps} />
+            )}
+          </Suspense>
         </motion.div>
       );
     }
