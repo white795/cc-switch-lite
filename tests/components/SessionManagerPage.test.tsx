@@ -602,6 +602,59 @@ describe("SessionManagerPage", () => {
     },
   );
 
+  it("keeps the open conversation mounted until the worker returns results", async () => {
+    let respond!: (matches: number[]) => void;
+    vi.stubGlobal(
+      "Worker",
+      class {
+        onmessage?: (event: {
+          data: { query: string; matches: number[] };
+        }) => void;
+        postMessage({ query }: { query: string }) {
+          respond = (matches) => this.onmessage?.({ data: { query, matches } });
+        }
+        terminate() {}
+      },
+    );
+    try {
+      setSessionFixtures(
+        [
+          {
+            sessionId: "one",
+            providerId: "codex",
+            title: "Open chat",
+            sourcePath: "/mock/open.jsonl",
+          },
+        ],
+        {},
+      );
+      renderPage();
+      const heading = await screen.findByRole("heading", { name: "Open chat" });
+      fireEvent.click(screen.getByRole("button", { name: /批量管理/i }));
+      fireEvent.click(screen.getByRole("button", { name: /全选当前/i }));
+      const remove = screen.getByRole("button", { name: /批量删除/i });
+      expect(remove).toBeEnabled();
+      const search = screen.getByPlaceholderText(
+        "sessionManager.searchPlaceholder",
+      );
+      fireEvent.change(search, { target: { value: "open" } });
+      expect(heading).toBeInTheDocument();
+      await waitFor(() => expect(respond).toBeDefined());
+      expect(heading).toBeInTheDocument();
+      expect(remove).toBeDisabled();
+      act(() => respond([0]));
+      expect(remove).toBeEnabled();
+      expect(heading).toBeInTheDocument();
+      fireEvent.change(search, { target: { value: "missing" } });
+      expect(heading).toBeInTheDocument();
+      act(() => respond([]));
+      expect(remove).toBeDisabled();
+      expect(heading).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("searches unloaded history and restores the recent page when search is cleared", async () => {
     setSessionFixtures(
       Array.from(
@@ -735,11 +788,7 @@ describe("SessionManagerPage", () => {
       target: { value: "Alpha" },
     });
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Alpha Session" }),
-      ).toBeInTheDocument(),
-    );
+    await screen.findByRole("button", { name: /Alpha Session/i });
 
     fireEvent.click(screen.getByRole("button", { name: /删除会话/i }));
 
@@ -834,7 +883,7 @@ describe("SessionManagerPage", () => {
       target: { value: "Alpha" },
     });
 
-    await screen.findByRole("heading", { name: "Alpha Session" });
+    await screen.findByRole("button", { name: /Alpha Session/i });
     await waitFor(() =>
       expect(screen.queryByText("Beta Session")).not.toBeInTheDocument(),
     );
