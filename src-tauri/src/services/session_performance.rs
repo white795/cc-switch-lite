@@ -675,6 +675,64 @@ mod tests {
     }
 
     #[test]
+    fn codex_overlapping_turns_require_unique_unconsumed_usage_or_an_explicit_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let thread = "00000000-0000-4000-8000-000000000444";
+        let path = temp.path().join(format!("rollout-{thread}.jsonl"));
+        let usage = json!({"input_tokens":100,"output_tokens":20,"cached_input_tokens":5});
+        let other = json!({"input_tokens":100,"output_tokens":20,"cached_input_tokens":6});
+        for explicit in [false, true] {
+            let mut file = fs::File::create(&path).unwrap();
+            let mut emit = |kind: &str, payload| {
+                writeln!(file, "{}", json!({"type":kind,"payload":payload})).unwrap()
+            };
+            emit("session_meta", json!({"id":thread}));
+            for turn in ["a", "b"] {
+                emit("event_msg", json!({"type":"task_started","turn_id":turn}));
+            }
+            let record = |turn: &str, id: &str, usage: &serde_json::Value| json!({"thread_id":thread,"turn_id":turn,"response_id":id,"usage":usage});
+            emit("token_usage_record", record("a", "a1", &usage));
+            emit("token_usage_record", record("b", "b1", &other));
+            emit(
+                "event_msg",
+                json!({"type":"token_count","info":{"last_token_usage":other}}),
+            );
+            emit("token_usage_record", record("b", "b2", &usage));
+            let mut count = json!({"type":"token_count","info":{"last_token_usage":usage}});
+            if explicit {
+                count["turn_id"] = json!("b");
+            }
+            emit("event_msg", count);
+            if explicit {
+                // Replayed records do not make a consumed response available again.
+                emit("token_usage_record", record("b", "b2", &usage));
+                emit(
+                    "event_msg",
+                    json!({"type":"token_count","info":{"last_token_usage":usage}}),
+                );
+            }
+            for turn in ["b", "a"] {
+                emit(
+                    "event_msg",
+                    json!({"type":"task_complete","turn_id":turn,"time_to_first_token_ms":500}),
+                );
+            }
+            drop(file);
+            let data = session_usage_codex::performance_file(&path).unwrap();
+            assert_eq!(data.samples.len(), 2);
+            if explicit {
+                let id = |i| format!("codex_session:thread-v1:{thread}:{i}");
+                assert_eq!(data.samples[0].last_request, Some(id(2)));
+                assert_eq!(data.samples[1].last_request, Some(id(3)));
+                assert_eq!(data.requests[&id(1)].timing.unwrap().0, 0);
+            } else {
+                // Never promote b1 to the final row when b2 may be missing.
+                assert!(data.requests.values().all(|r| r.timing.is_none()));
+            }
+        }
+    }
+
+    #[test]
     fn codex_only_displays_completed_turn_timing_on_the_last_billed_request() {
         let temp = tempfile::tempdir().unwrap();
         let thread = "00000000-0000-4000-8000-000000000111";
