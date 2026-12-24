@@ -254,7 +254,12 @@ export function SessionManagerPage({
   const isMountedRef = useRef(true);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selection, setSelection] = useState<SessionMeta | null>(null);
+  const selectedSession =
+    providerFilter === "all" || selection?.providerId === providerFilter
+      ? selection
+      : null;
+  const selectedKey = selectedSession && getSessionKey(selectedSession);
 
   useEffect(() => {
     setResumeCopied(false);
@@ -356,29 +361,17 @@ export function SessionManagerPage({
   }, [isLoading, hasMore, providerFilter, validGroupExpansionKeys]);
 
   useEffect(() => {
+    // An in-flight search has no results yet. Keep the transcript mounted
+    // so a matching conversation retains its scroll position and page reads.
     if (isLoading) return;
-    if (filteredSessions.length === 0) {
-      setSelectedKey(null);
-      return;
-    }
-    const exists = selectedKey
-      ? filteredSessions.some(
-          (session) => getSessionKey(session) === selectedKey,
-        )
-      : false;
-    if (!exists) {
-      setSelectedKey(getSessionKey(filteredSessions[0]));
-    }
-  }, [filteredSessions, selectedKey, isLoading]);
-
-  const selectedSession = useMemo(() => {
-    if (!selectedKey) return null;
-    return (
-      filteredSessions.find(
-        (session) => getSessionKey(session) === selectedKey,
-      ) || null
-    );
-  }, [filteredSessions, selectedKey]);
+    setSelection((current) => {
+      const key = current && getSessionKey(current);
+      const match = key
+        ? filteredSessions.find((session) => getSessionKey(session) === key)
+        : undefined;
+      return match ?? filteredSessions[0] ?? null;
+    });
+  }, [filteredSessions, isLoading]);
 
   const listViewModeLabel =
     listViewMode === "grouped"
@@ -656,17 +649,13 @@ export function SessionManagerPage({
     [filteredSessions],
   );
 
-  const selectedSessions = useMemo(
+  // A pending search has no visible rows. Never offer hidden rows for batch deletion.
+  const selectedDeletableSessions = useMemo(
     () =>
-      sessions.filter((session) =>
+      deletableFilteredSessions.filter((session) =>
         selectedSessionKeys.has(getSessionKey(session)),
       ),
-    [sessions, selectedSessionKeys],
-  );
-
-  const selectedDeletableSessions = useMemo(
-    () => selectedSessions.filter(canDeleteSession),
-    [selectedSessions],
+    [deletableFilteredSessions, selectedSessionKeys],
   );
 
   useEffect(() => {
@@ -795,7 +784,7 @@ export function SessionManagerPage({
         searchQuery={search}
         isChecked={selectedSessionKeys.has(sessionKey)}
         isCheckDisabled={!canDeleteSession(session)}
-        onSelect={setSelectedKey}
+        onSelect={() => setSelection(session)}
         onToggleChecked={(checked) => toggleSessionChecked(session, checked)}
       />
     );
