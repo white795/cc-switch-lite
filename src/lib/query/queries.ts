@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   useQuery,
   useInfiniteQuery,
@@ -401,8 +401,21 @@ export const useSessionMessagesQuery = (
       "pages",
     ],
     initialPageParam: null as MessageCursor | null,
-    queryFn: ({ pageParam }) =>
-      sessionsApi.getMessagePage(providerId!, sourcePath!, pageParam),
+    queryFn: async ({ pageParam }) => {
+      const page = await sessionsApi.getMessagePage(
+        providerId!,
+        sourcePath!,
+        pageParam,
+      );
+      // A file truncated during a read must not send load-all into a loop.
+      if (
+        page.nextCursor &&
+        page.nextCursor.offset <= (pageParam?.offset ?? 0)
+      ) {
+        throw new Error("Session message cursor did not advance");
+      }
+      return page;
+    },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: isPaged && Boolean(sourcePath),
     staleTime: 5 * 60 * 1000,
@@ -415,9 +428,42 @@ export const useSessionMessagesQuery = (
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   });
+  // Keep the transcript and its table of contents stable while the existing
+  // cursor advances. Publish the accumulated pages on finish, stop or error.
+  const [visiblePrefix, setVisiblePrefix] = useState<typeof paged.data>();
+  const batch = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setVisiblePrefix(undefined);
+    return () => {
+      batch.current?.abort();
+      batch.current = null;
+    };
+  }, [providerId, sourcePath, lastActiveAt]);
+
+  const fetchAll = async () => {
+    if (!isPaged || !paged.hasNextPage || paged.isFetching || batch.current)
+      return;
+    const run = new AbortController();
+    batch.current = run;
+    setVisiblePrefix(paged.data);
+    try {
+      // A native read already in flight may finish. Never start another page
+      // after a stop, a session change or an unmount.
+      while (!run.signal.aborted) {
+        const next = await paged.fetchNextPage({ cancelRefetch: false });
+        if (next.isError || !next.hasNextPage) break;
+      }
+    } finally {
+      if (batch.current === run) {
+        batch.current = null;
+        setVisiblePrefix(undefined);
+      }
+    }
+  };
+  const visible = visiblePrefix ?? paged.data;
   const pagedMessages = useMemo(
-    () => paged.data?.pages.flatMap((page) => page.messages),
-    [paged.data],
+    () => visible?.pages.flatMap((page) => page.messages),
+    [visible],
   );
   const active = isPaged ? paged : complete;
   return {
@@ -430,5 +476,11 @@ export const useSessionMessagesQuery = (
     hasMore: isPaged && paged.hasNextPage,
     isFetchingMore: isPaged && paged.isFetchingNextPage,
     fetchMore: paged.fetchNextPage,
+    isFetchingAll: !!visiblePrefix,
+    loadedCount: visiblePrefix
+      ? paged.data?.pages.reduce((n, page) => n + page.messages.length, 0)
+      : pagedMessages?.length,
+    fetchAll,
+    stopFetchingAll: () => batch.current?.abort(),
   };
 };
