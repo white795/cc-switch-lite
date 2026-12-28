@@ -662,13 +662,12 @@ fn sync_single_file(
             msg.message_id
         );
 
-        match insert_session_log_entry_on_conn(&tx, &request_id, msg) {
-            Ok(true) => imported += 1,
-            Ok(false) => skipped += 1,
-            Err(e) => {
-                log::warn!("[SESSION-SYNC] 插入失败 ({}): {e}", msg.message_id);
-                skipped += 1;
-            }
+        // Only a successful dedup check may skip a row. A database error must
+        // roll back this file's writes and leave the previous cursor intact.
+        if insert_session_log_entry_on_conn(&tx, &request_id, msg)? {
+            imported += 1;
+        } else {
+            skipped += 1;
         }
     }
 
@@ -1191,6 +1190,44 @@ mod tests {
         let file = fs::OpenOptions::new().append(true).open(path).unwrap();
         file.set_times(fs::FileTimes::new().set_modified(later))
             .unwrap();
+    }
+
+    #[test]
+    fn failed_usage_write_keeps_claude_cursor_for_retry() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("chat.jsonl");
+        let prefix = format!("{}\n", assistant_line("first", 5));
+        fs::write(&file, &prefix).unwrap();
+        assert_eq!(sync_with_cursor(&db, &file)?.imported, 1);
+        let full = format!(
+            "{prefix}{}\n{}\n",
+            assistant_line("second", 6),
+            assistant_line("third", 7)
+        );
+        fs::write(&file, &full).unwrap();
+        bump_mtime(&file);
+        // Fail on the second new row regardless of message iteration order.
+        lock_conn!(db.conn).execute_batch(
+            "CREATE TEMP TRIGGER fail_usage BEFORE INSERT ON proxy_request_logs
+             WHEN (SELECT COUNT(*) FROM proxy_request_logs) = 2
+             BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+        )?;
+        let err = sync_with_cursor(&db, &file).unwrap_err();
+        assert!(err.to_string().contains("interrupted"));
+        assert_eq!(byte_cursor(&db, &file), Some(prefix.len() as i64));
+        lock_conn!(db.conn).execute_batch("DROP TRIGGER fail_usage")?;
+        let retry = sync_with_cursor(&db, &file)?;
+        assert_eq!((retry.imported, retry.skipped), (2, 0));
+        assert_eq!(byte_cursor(&db, &file), Some(full.len() as i64));
+        assert_eq!(sync_with_cursor(&db, &file)?.imported, 0);
+        let totals: (u32, u32) = lock_conn!(db.conn).query_row(
+            "SELECT COUNT(*), SUM(output_tokens) FROM proxy_request_logs",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(totals, (3, 18));
+        Ok(())
     }
 
     #[test]

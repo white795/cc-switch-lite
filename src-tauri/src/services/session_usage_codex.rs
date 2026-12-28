@@ -698,22 +698,22 @@ pub fn sync_codex_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
     };
 
     for file_path in &files {
-        match sync_single_codex_file(db, file_path, &rollout_index, &mut pass) {
-            Ok(file_result) => {
-                result.imported = result.imported.saturating_add(file_result.imported);
-                result.skipped = result.skipped.saturating_add(file_result.skipped);
-                result.suspected_duplicates = result
-                    .suspected_duplicates
-                    .saturating_add(file_result.suspected_duplicates);
-                if file_result.deferred {
-                    result.deferred_files = result.deferred_files.saturating_add(1);
-                }
-            }
-            Err(e) => {
-                let msg = format!("Codex 会话文件解析失败 {}: {e}", file_path.display());
-                log::warn!("[CODEX-SYNC] {msg}");
-                result.errors.push(msg);
-            }
+        // A later batch may fail after earlier batches have committed.
+        let mut file_result = CodexFileSyncResult::default();
+        if let Err(e) =
+            sync_single_codex_file(db, file_path, &rollout_index, &mut pass, &mut file_result)
+        {
+            let msg = format!("Codex 会话文件同步失败 {}: {e}", file_path.display());
+            log::warn!("[CODEX-SYNC] {msg}");
+            result.errors.push(msg);
+        }
+        result.imported = result.imported.saturating_add(file_result.imported);
+        result.skipped = result.skipped.saturating_add(file_result.skipped);
+        result.suspected_duplicates = result
+            .suspected_duplicates
+            .saturating_add(file_result.suspected_duplicates);
+        if file_result.deferred {
+            result.deferred_files = result.deferred_files.saturating_add(1);
         }
     }
 
@@ -1450,12 +1450,7 @@ fn matching_replay_prefix(child: &[ParsedTokenEvent], parent: &[TokenUsageSignat
     matched
 }
 
-fn mark_deferred(
-    file_path: &Path,
-    modified: i64,
-    size: u64,
-    reason: PendingReason,
-) -> CodexFileSyncResult {
+fn mark_deferred(file_path: &Path, modified: i64, size: u64, reason: PendingReason) {
     let entry = PendingEntry {
         modified,
         size,
@@ -1477,10 +1472,6 @@ fn mark_deferred(
             PendingReason::Stable(reason) | PendingReason::Retryable(reason) => reason.clone(),
         };
         log::warn!("[CODEX-SYNC] deferred {}: {reason}", file_path.display());
-    }
-    CodexFileSyncResult {
-        deferred: true,
-        ..CodexFileSyncResult::default()
     }
 }
 
@@ -1522,7 +1513,8 @@ fn sync_single_codex_file(
     file_path: &Path,
     rollout_index: &RolloutIndex,
     pass: &mut CodexSyncPass,
-) -> Result<CodexFileSyncResult, AppError> {
+    result: &mut CodexFileSyncResult,
+) -> Result<(), AppError> {
     let file_path_str = file_path.to_string_lossy().to_string();
 
     // 获取文件元数据
@@ -1538,7 +1530,7 @@ fn sync_single_codex_file(
     // Legacy cursors have no byte offset: rescan once to catch up and persist it.
     let last_byte_offset = pass.byte_offsets.get(&file_path_str).copied().flatten();
     if file_modified == last_modified && last_byte_offset == i64::try_from(file_size).ok() {
-        return Ok(CodexFileSyncResult::default());
+        return Ok(());
     }
 
     if let Ok(mut caches) = replay_caches().lock() {
@@ -1546,16 +1538,12 @@ fn sync_single_codex_file(
             if pending.modified == file_modified && pending.size == file_size {
                 match &pending.reason {
                     PendingReason::MissingParent(parent) if !rollout_index.contains_key(parent) => {
-                        return Ok(CodexFileSyncResult {
-                            deferred: true,
-                            ..CodexFileSyncResult::default()
-                        });
+                        result.deferred = true;
+                        return Ok(());
                     }
                     PendingReason::Stable(_) => {
-                        return Ok(CodexFileSyncResult {
-                            deferred: true,
-                            ..CodexFileSyncResult::default()
-                        });
+                        result.deferred = true;
+                        return Ok(());
                     }
                     PendingReason::Retryable(_) => {
                         caches.pending.remove(file_path);
@@ -1571,44 +1559,33 @@ fn sync_single_codex_file(
     let parsed = parse_codex_file(file_path, thread_id_from_filename(file_path))?;
     if !parsed.has_billable_tokens {
         update_codex_sync_state(db, &file_path_str, file_modified, &parsed)?;
-        return Ok(CodexFileSyncResult::default());
+        return Ok(());
     }
+    let mut defer = |reason| {
+        mark_deferred(file_path, file_modified, file_size, reason);
+        result.deferred = true;
+        Ok(())
+    };
     let Some(root_thread_id) = parsed.root_thread_id.as_deref() else {
-        return Ok(mark_deferred(
-            file_path,
-            file_modified,
-            file_size,
-            PendingReason::Stable("文件名缺少有效的尾部 UUID".to_string()),
+        return defer(PendingReason::Stable(
+            "文件名缺少有效的尾部 UUID".to_string(),
         ));
     };
     if !parsed.root_meta_seen {
-        return Ok(mark_deferred(
-            file_path,
-            file_modified,
-            file_size,
-            PendingReason::Stable("含计费 token 但尚无 session_meta".to_string()),
+        return defer(PendingReason::Stable(
+            "含计费 token 但尚无 session_meta".to_string(),
         ));
     }
 
     let replay_prefix = match &parsed.parent {
         ParentResolution::None => 0,
         ParentResolution::Deferred(reason) => {
-            return Ok(mark_deferred(
-                file_path,
-                file_modified,
-                file_size,
-                PendingReason::Stable(reason.clone()),
-            ));
+            return defer(PendingReason::Stable(reason.clone()));
         }
         ParentResolution::Parent(parent_id) => {
             let Some(cutoff) = parsed.root_timestamp else {
-                return Ok(mark_deferred(
-                    file_path,
-                    file_modified,
-                    file_size,
-                    PendingReason::Stable(
-                        "parented rollout 的 root meta 缺少有效 timestamp".to_string(),
-                    ),
+                return defer(PendingReason::Stable(
+                    "parented rollout 的 root meta 缺少有效 timestamp".to_string(),
                 ));
             };
             if let Ok(caches) = replay_caches().lock() {
@@ -1630,12 +1607,7 @@ fn sync_single_codex_file(
                                 } else {
                                     PendingReason::MissingParent(parent_id.clone())
                                 };
-                                return Ok(mark_deferred(
-                                    file_path,
-                                    file_modified,
-                                    file_size,
-                                    pending_reason,
-                                ));
+                                return defer(pending_reason);
                             }
                         };
                     let prefix = matching_replay_prefix(&parsed.token_events, &parent_signatures);
@@ -1663,7 +1635,6 @@ fn sync_single_codex_file(
         caches.pending.remove(file_path);
     }
 
-    let mut result = CodexFileSyncResult::default();
     let mut to_insert: Vec<(&ParsedTokenEvent, u32)> = Vec::new();
     for (token_offset, event) in parsed.token_events.iter().enumerate() {
         let Some(event_index) = event.event_index else {
@@ -1681,11 +1652,9 @@ fn sync_single_codex_file(
         to_insert.push((event, event_index));
     }
 
-    // 分批事务写库：逐行 autocommit（journal_mode=delete 下每行一整套
-    // journal 建立/fsync/删除）是全量重导的最大耗时项。批内单条插入失败
-    // 沿用旧行为跳过该条继续；某批 commit 失败则该批整体回滚且游标不推进，
-    // 下一 pass 重扫时由 request_id 主键 + 指纹去重兜底，不会双算。
-    //
+    // Commit each batch with its line cursor. A failed insert rolls back the
+    // whole batch. Older batches may already have been pruned before retry,
+    // so request IDs alone cannot prevent replaying those rows.
     // session_id 记 root meta 的线程 ID：双段文件名（thread/revert 的替换
     // rollout）下是前置 UUID，与会话管理器侧的会话身份同口径；尾部 rollout
     // ID 只承担 request_id 去重键（event_index 按物理文件计数，不能改用
@@ -1707,7 +1676,7 @@ fn sync_single_codex_file(
         for (event, event_index) in batch {
             let request_id =
                 format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{root_thread_id}:{event_index}");
-            match insert_codex_session_entry_on_conn(
+            if insert_codex_session_entry_on_conn(
                 &tx,
                 &request_id,
                 &event.delta,
@@ -1718,19 +1687,17 @@ fn sync_single_codex_file(
                 &mut batch_suspected,
                 &mut pass.pricing,
                 &rates,
-            ) {
-                Ok(true) => batch_imported += 1,
-                Ok(false) => batch_skipped += 1,
-                Err(e) => {
-                    log::warn!("[CODEX-SYNC] 插入失败 ({request_id}): {e}");
-                    batch_skipped += 1;
-                }
+            )? {
+                batch_imported += 1;
+            } else {
+                batch_skipped += 1;
             }
         }
         if is_last_batch {
-            // 游标推进与最后一批数据同事务提交：中途崩溃时两者一起回滚，
-            // 不会出现"游标已推进但数据缺失"的丢数据窗口。
             update_codex_sync_state_on_conn(&tx, &file_path_str, file_modified, &parsed)?;
+        } else if let Some((last, _)) = batch.last() {
+            // Leave last_byte_offset NULL until the entire file is committed.
+            update_sync_state_on_conn(&tx, &file_path_str, file_modified, last.line_offset)?;
         }
         tx.commit()
             .map_err(|e| AppError::Database(format!("提交 Codex 会话写入事务失败: {e}")))?;
@@ -1743,7 +1710,7 @@ fn sync_single_codex_file(
     if to_insert.is_empty() {
         update_codex_sync_state(db, &file_path_str, file_modified, &parsed)?;
     }
-    Ok(result)
+    Ok(())
 }
 
 /// 插入单条 Codex 会话记录到 proxy_request_logs（自取锁的便捷包装，测试专用；
@@ -2205,7 +2172,15 @@ mod tests {
             .map(|path| path.to_path_buf())
             .collect::<Vec<_>>();
         let mut pass = CodexSyncPass::load(db)?;
-        sync_single_codex_file(db, file, &build_rollout_index(&files), &mut pass)
+        let mut result = CodexFileSyncResult::default();
+        sync_single_codex_file(
+            db,
+            file,
+            &build_rollout_index(&files),
+            &mut pass,
+            &mut result,
+        )?;
+        Ok(result)
     }
 
     fn assert_unchanged_codex_file_is_skipped(db: &Database, file: &Path) -> Result<(), AppError> {
@@ -2625,6 +2600,81 @@ mod tests {
             serde_json::to_value(after).unwrap()
         );
         assert_eq!(backfill_codex_service_tiers(&db, dir.path())?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_usage_write_keeps_codex_cursor_for_retry() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let dir = tempdir().unwrap();
+        let file = rollout_path(dir.path(), PARENT_ID);
+        let mut events = vec![
+            session_meta(PARENT_ID),
+            turn_context(),
+            token_count(10, 0, 1),
+        ];
+        write_jsonl(&file, &events);
+        assert_eq!(sync_test_file(&db, &file, &[&file])?.imported, 1);
+        let path = file.to_string_lossy();
+        let prior = get_sync_state(&db, &path)?;
+        events.extend([token_count(25, 0, 3), token_count(50, 0, 6)]);
+        write_jsonl(&file, &events);
+        lock_conn!(db.conn).execute_batch(
+            "CREATE TEMP TRIGGER fail_usage BEFORE INSERT ON proxy_request_logs
+             WHEN NEW.output_tokens = 3
+             BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+        )?;
+        let err = sync_test_file(&db, &file, &[&file]).unwrap_err();
+        assert!(err.to_string().contains("interrupted"));
+        assert_eq!(get_sync_state(&db, &path)?, prior);
+        lock_conn!(db.conn).execute_batch("DROP TRIGGER fail_usage")?;
+        let retry = sync_test_file(&db, &file, &[&file])?;
+        assert_eq!((retry.imported, retry.skipped), (2, 0));
+        assert_unchanged_codex_file_is_skipped(&db, &file)?;
+        Ok(())
+    }
+
+    #[test]
+    fn failed_usage_write_retries_only_uncommitted_codex_batches() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let dir = tempdir().unwrap();
+        let file = rollout_path(dir.path(), PARENT_ID);
+        let total = CODEX_INSERT_BATCH_SIZE as u64 + 2;
+        let mut events = vec![session_meta(PARENT_ID), turn_context()];
+        for i in 1..=total {
+            events.push(token_count_at(
+                i * (i + 1) / 2,
+                0,
+                i,
+                "2001-01-01T00:00:00Z",
+            ));
+        }
+        write_jsonl(&file, &events);
+        lock_conn!(db.conn).execute_batch(&format!(
+            "CREATE TEMP TRIGGER fail_usage BEFORE INSERT ON proxy_request_logs
+             WHEN NEW.input_tokens = {total}
+             BEGIN SELECT RAISE(ABORT, 'interrupted'); END;"
+        ))?;
+        let mut result = CodexFileSyncResult::default();
+        let mut pass = CodexSyncPass::load(&db)?;
+        let index = build_rollout_index(std::slice::from_ref(&file));
+        let err = sync_single_codex_file(&db, &file, &index, &mut pass, &mut result).unwrap_err();
+        assert!(err.to_string().contains("interrupted"));
+        assert_eq!(result.imported, CODEX_INSERT_BATCH_SIZE as u32);
+        lock_conn!(db.conn).execute_batch("DROP TRIGGER fail_usage")?;
+
+        // Pruning removes the request IDs that would otherwise mask a replay.
+        assert_eq!(db.rollup_and_prune(30)?, CODEX_INSERT_BATCH_SIZE as u64);
+        let retry = sync_test_file(&db, &file, &[&file])?;
+        assert_eq!((retry.imported, retry.skipped), (2, 0));
+        assert_eq!(db.rollup_and_prune(30)?, 2);
+        let totals: (u64, u64, u64) = lock_conn!(db.conn).query_row(
+            "SELECT SUM(request_count), SUM(input_tokens), SUM(output_tokens) FROM usage_daily_rollups",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        assert_eq!(totals, (total, total * (total + 1) / 2, total));
+        assert_unchanged_codex_file_is_skipped(&db, &file)?;
         Ok(())
     }
 
